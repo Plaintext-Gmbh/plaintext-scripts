@@ -992,6 +992,86 @@ check_container_health() {
     return 1
 }
 
+# Karte 2623 (Woodpecker 2046, Karte 2611): Wächter auf dem INAKTIVEN Slot, VOR dem Umschalten.
+# Health ist auch bei einem Lader-Rueckfall UP (RUECKFALL-MODULE-YAML laedt nur module.yaml); bisher
+# fiel das erst lader-status.sh nach dem Umschalten und nach dem Stoppen des alten Slots auf (3 min 502).
+# Prueft: 1) Lader-status.txt des neuen Slots ist von DIESEM Start, ergebnis=OK, Modulzahl >= aktiver Slot;
+#         2) Rauchtest im Container: /nosec/version = neue Version, /login.html 200, / (anonym) endet auf 200.
+# rc 0 = umschalten erlaubt, rc 1 = nicht umschalten. Instanzen ohne Lader (kein module/<env>-<slot>/):
+# laute Warnung, Schritt 1 entfaellt. Absichtlich weniger Module: WAECHTER_WENIGER_MODULE_OK=true.
+# pruefe_slot_vor_umschalten ENV NEU_SLOT ALT_SLOT CONTAINER VERSION
+pruefe_slot_vor_umschalten() {
+    local ENV_NAME="$1" NEU="$2" ALT="$3" CONTAINER="$4" VERSION="$5"
+    local MDIR="${DEPLOY_PATH}/module/${ENV_NAME}"
+    local FEHLER=0
+    echo -e "${BLUE}=== Wächter vor dem Umschalten: ${CONTAINER} (Karte 2623) ===${NC}"
+
+    if ssh ${DEPLOY_SERVER} "test -d ${MDIR}-${NEU}"; then
+        local STATUS ALT_STATUS ZEITEN
+        STATUS=$(ssh ${DEPLOY_SERVER} "cat ${MDIR}-${NEU}/status.txt 2>/dev/null")
+        # Beide Zeitstempel auf dem NAS (eine Uhr): status.txt muss nach dem Container-Start geschrieben sein.
+        ZEITEN=$(ssh ${DEPLOY_SERVER} "stat -c %Y ${MDIR}-${NEU}/status.txt 2>/dev/null || echo 0; date -d \"\$(sudo docker inspect -f '{{.State.StartedAt}}' ${CONTAINER})\" +%s 2>/dev/null || echo 0")
+        local MTIME START
+        MTIME=$(sed -n 1p <<<"$ZEITEN" | tr -dc '0-9'); START=$(sed -n 2p <<<"$ZEITEN" | tr -dc '0-9')
+        local ERGEBNIS GRUND
+        ERGEBNIS=$(sed -n 's/^ergebnis=//p' <<<"$STATUS")
+        GRUND=$(sed -n 's/^grund=//p' <<<"$STATUS" | cut -c1-300)
+        echo "lader-status ${ENV_NAME}-${NEU}: ergebnis=${ERGEBNIS:-<keins>} $(sed -n 's/^zeit=//p' <<<"$STATUS")"
+        if [ -z "$STATUS" ] || [ "${MTIME:-0}" -lt "${START:-0}" ] || [ "${START:-0}" -eq 0 ]; then
+            echo -e "${RED}✗ Wächter: status.txt von ${ENV_NAME}-${NEU} fehlt oder stammt nicht von diesem Start (mtime ${MTIME:-?}, Start ${START:-?}).${NC}"
+            FEHLER=1
+        elif [ "$ERGEBNIS" != "OK" ]; then
+            echo -e "${RED}✗ Wächter: Lader in ${ENV_NAME}-${NEU} meldet '${ERGEBNIS:-nichts}' (${GRUND}).${NC}"
+            echo -e "${YELLOW}  Module fehlen vermutlich. Registries (modules.plaintext.ch) und status.txt pruefen.${NC}"
+            FEHLER=1
+        else
+            ALT_STATUS=$(ssh ${DEPLOY_SERVER} "cat ${MDIR}-${ALT}/status.txt 2>/dev/null")
+            local N_NEU N_ALT
+            N_NEU=$(sed -n 's/^geladen=//p' <<<"$STATUS" | tr ',' '\n' | grep -c . || true)
+            if [ "$(sed -n 's/^ergebnis=//p' <<<"$ALT_STATUS")" != "OK" ]; then
+                echo -e "${YELLOW}⚠ Wächter: aktiver Slot ${ENV_NAME}-${ALT} hat kein status.txt mit OK - Modulzahl ${N_NEU} ohne Vergleich.${NC}"
+            else
+                N_ALT=$(sed -n 's/^geladen=//p' <<<"$ALT_STATUS" | tr ',' '\n' | grep -c . || true)
+                echo "Modulzahl: neu ${N_NEU}, aktiv ${N_ALT}"
+                if [ "$N_NEU" -lt "$N_ALT" ]; then
+                    if [ "${WAECHTER_WENIGER_MODULE_OK:-false}" == "true" ]; then
+                        echo -e "${YELLOW}⚠ Wächter: weniger Module (${N_NEU} < ${N_ALT}), erlaubt durch WAECHTER_WENIGER_MODULE_OK=true.${NC}"
+                    else
+                        echo -e "${RED}✗ Wächter: neuer Slot laedt weniger Module (${N_NEU} < ${N_ALT}). Absichtlich? WAECHTER_WENIGER_MODULE_OK=true${NC}"
+                        FEHLER=1
+                    fi
+                fi
+            fi
+        fi
+    else
+        echo -e "${YELLOW}⚠⚠ Wächter: ${MDIR}-${NEU} fehlt - Instanz ohne Lader-Status, Lader-Pruefung UEBERSPRUNGEN.${NC}"
+    fi
+
+    # Rauchtest im Container (gleicher Weg wie check_container_health; kein Port nach aussen noetig).
+    local V
+    V=$(ssh ${DEPLOY_SERVER} "sudo docker exec ${CONTAINER} wget -qO- http://localhost:8080/nosec/version 2>/dev/null")
+    if [ "$VERSION" != "latest" ] && [ "$V" != "$VERSION" ]; then
+        echo -e "${RED}✗ Rauchtest: /nosec/version '${V}' statt '${VERSION}'.${NC}"
+        FEHLER=1
+    fi
+    local PFAD
+    for PFAD in /login.html /; do
+        if ssh ${DEPLOY_SERVER} "sudo docker exec ${CONTAINER} wget -q -O /dev/null http://localhost:8080${PFAD}"; then
+            echo "Rauchtest ${PFAD}: 200"
+        else
+            echo -e "${RED}✗ Rauchtest: ${PFAD} endet nicht auf 200.${NC}"
+            FEHLER=1
+        fi
+    done
+
+    if [ "$FEHLER" -ne 0 ]; then
+        echo -e "${RED}✗ Wächter: ${ENV_NAME}-${NEU} NICHT umgeschaltet, ${ALT} bleibt aktiv.${NC}"
+        return 1
+    fi
+    echo -e "${GREEN}✓ Wächter: ${ENV_NAME}-${NEU} bestanden - Umschalten erlaubt.${NC}"
+    return 0
+}
+
 # Prueft VOR dem Start des neuen Slots, ob die Pflicht-Secrets vorhanden und aufloesbar sind.
 #
 # Anlass (Karte 398, Aufgabe 5): Ein nicht lesbarer JWT-Schluessel kostete am 01.08.2026 erst
@@ -1223,6 +1303,13 @@ deploy_blue_green() {
             stoppe_gescheiterten_slot "$CONTAINER_NAME"
             return 1
         fi
+    fi
+
+    # Karte 2623: erst Lader-Status und Rauchtest auf dem neuen Slot, dann umschalten.
+    if ! pruefe_slot_vor_umschalten "$ENV_NAME" "$INACTIVE_SLOT" "$ACTIVE_SLOT" "$CONTAINER_NAME" "$IMAGE_TAG"; then
+        echo -e "${YELLOW}Active slot (${ACTIVE_SLOT}) remains unchanged. No traffic switched.${NC}"
+        stoppe_gescheiterten_slot "$CONTAINER_NAME"
+        return 1
     fi
 
     # Switch nginx to the new slot

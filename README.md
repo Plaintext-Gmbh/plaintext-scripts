@@ -122,6 +122,21 @@ Die erste gefundene Datei gewinnt; eine zweite wird nicht mehr gelesen.
 | `MIGRATION_GUARD_STRICT` | `false` | If `true`, block an automatic Blue-Green rollback even when the DB migration state can't be read (fail-closed). Default fails open (warn + proceed). |
 | `MIGRATION_GUARD_DISABLE` | `false` | If `true`, disable the migration rollback guard entirely (old blind-rollback behaviour). Ops kill-switch. |
 
+## Wächter vor dem Umschalten (Karte 2623)
+
+`deploy_blue_green` schaltet erst um, wenn `pruefe_slot_vor_umschalten` den **inaktiven** Slot geprüft hat:
+1. Lader-`status.txt` (`<deploy>/module/<env>-<slot>/`) ist von diesem Start, `ergebnis=OK`, Modulzahl (`geladen=`)
+   ≥ der des aktiven Slots. Instanzen ohne Lader-Ordner: laute Warnung, Schritt entfällt.
+   Absichtlich weniger Module: `WAECHTER_WENIGER_MODULE_OK=true`.
+2. Rauchtest im Container: `/nosec/version` = neue Version, `/login.html` und `/` (anonym) enden auf 200.
+
+Fällt eine Prüfung durch: kein Umschalten, der neue Slot wird gestoppt, der alte bleibt aktiv, rc 1.
+Test: `./test-slot-waechter.sh`.
+
+**Migrationen:** Der neue Slot fährt Flyway (auch die der Module) gegen die geteilte DB schon beim Start,
+also **vor** dem Wächter. Der automatische Rückweg ist darum nur ohne neue Migration sauber; mit neuer
+Migration läuft danach der alte Code gegen das neue Schema (siehe Migration Guard unten, `assert_rollback_safe`).
+
 ## Blue-Green rollback & DB migrations (Migration Guard)
 
 A new (inactive) slot runs its Flyway migrations against the **shared** prod DB while booting —
