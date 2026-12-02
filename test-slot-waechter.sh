@@ -121,5 +121,33 @@ gut
 pruefe "guter Slot -> rc 0" 0 "$(bg)"
 pruefe "  ... umgeschaltet, nichts gestoppt" "switch prod green" "$(cat "$NAS/log")"
 
+echo "stop_slot (Karte 2624: Redeploy gleicher Version stoppt den alten Slot):"
+eval "$(koerper stop_slot)"
+eval "$(koerper genau_ein_slot_laeuft)"
+export BG_NGINX_CONF_DIR=/d/nginx/conf.d
+cat > "$NAS/ssh" <<'EOS'
+#!/usr/bin/env bash
+case "$2" in
+    *"/nosec/version"*) echo 1.715.0 ;;
+    *upstream.conf*) cat "$NAS/nginx" ;;
+    *"docker compose stop"*) echo "compose-stop" >> "$NAS/log" ;;
+    *"docker ps --format"*) cat "$NAS/ps" ;;
+    "cd /d && "*) echo plaintext-app-prod-blue ;;
+esac
+EOS
+get_active_slot() { echo green; }
+sl() { rm -f "$NAS/log"; stop_slot prod blue 1.715.0 >"$NAS/out" 2>&1; echo "$?:$(cat "$NAS/log" 2>/dev/null)"; }
+printf '    default plaintext-app-prod-green:8080;\n' > "$NAS/nginx"
+pruefe "gleiche Version, nginx zeigt nicht auf ihn -> gestoppt" "0:compose-stop" "$(sl)"
+printf '    default plaintext-app-prod-blue:8080;\n' > "$NAS/nginx"
+pruefe "gleiche Version, nginx zeigt auf ihn -> verweigert" "1:" "$(sl)"
+
+printf 'x\nplaintext-app-prod-green\nplaintext-app-db-prod\n' > "$NAS/ps"
+genau_ein_slot_laeuft prod >/dev/null; pruefe "ein Slot laeuft -> rc 0" 0 "$?"
+printf 'plaintext-app-prod-green\nplaintext-app-prod-blue\n' > "$NAS/ps"
+genau_ein_slot_laeuft prod >/dev/null; pruefe "zwei Slots laufen -> rc 1" 1 "$?"
+: > "$NAS/ps"
+genau_ein_slot_laeuft prod >/dev/null; pruefe "kein Slot laeuft -> rc 1" 1 "$?"
+
 [ "$FEHLER" -eq 0 ] && echo "alle Tests gruen" || echo "TESTS ROT"
 exit "$FEHLER"

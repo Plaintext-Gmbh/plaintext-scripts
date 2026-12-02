@@ -1354,8 +1354,14 @@ stop_slot() {
         local LAEUFT
         LAEUFT=$(ssh ${DEPLOY_SERVER} "sudo docker exec ${IMAGE_NAME}-${ENV_NAME}-${SLOT} wget -qO- http://localhost:8080/nosec/version 2>/dev/null || echo ''" 2>/dev/null | tr -d '\r\n ')
         if [ -n "$LAEUFT" ] && [ "$LAEUFT" == "$NEUE_VERSION" ]; then
-            echo -e "${RED}✗ stop_slot ${ENV_NAME}-${SLOT} VERWEIGERT: der Container meldet bereits die NEUE Version ${LAEUFT} — das ist kein alter Slot.${NC}"
-            return 1
+            # Karte 2623/2624: gleiche Version heisst nur dann «frischer Slot», wenn nginx auf ihn zeigt.
+            # Sonst ist es ein Redeploy derselben Version, und der alte Slot muss trotzdem weg
+            # (schuetu lief so 26.11.–02.12. doppelt auf derselben DB).
+            if ssh ${DEPLOY_SERVER} "grep -v '^[[:space:]]*#' ${BG_NGINX_CONF_DIR}/${ENV_NAME}-upstream.conf" 2>/dev/null | grep -q "${IMAGE_NAME}-${ENV_NAME}-${SLOT}:"; then
+                echo -e "${RED}✗ stop_slot ${ENV_NAME}-${SLOT} VERWEIGERT: der Container meldet bereits die NEUE Version ${LAEUFT} und nginx zeigt auf ihn.${NC}"
+                return 1
+            fi
+            echo -e "${YELLOW}⚠ stop_slot ${ENV_NAME}-${SLOT}: gleiche Version ${LAEUFT}, nginx zeigt nicht auf ihn - Redeploy, Slot wird gestoppt.${NC}"
         fi
     fi
     local SVC
@@ -1365,6 +1371,17 @@ stop_slot() {
     echo -e "${BLUE}Stopping ${ENV_NAME}-${SLOT} slot (${SVC})...${NC}"
     ssh ${DEPLOY_SERVER} "cd ${DEPLOY_PATH} && sudo docker compose stop ${SVC}" 2>/dev/null || true
     echo -e "${GREEN}✓ Stopped ${ENV_NAME}-${SLOT}${NC}"
+}
+
+# Karte 2623/2624: nach dem Deploy laeuft genau ein Slot (zwei = doppelte Crons auf derselben DB).
+genau_ein_slot_laeuft() {
+    local ENV_NAME="$1" LAUFEND
+    LAUFEND=$(ssh ${DEPLOY_SERVER} "sudo docker ps --format '{{.Names}}'" | grep -E "^${IMAGE_NAME}-${ENV_NAME}-(blue|green)\$" | tr '\n' ' ')
+    if [ "$(wc -w <<<"$LAUFEND")" -ne 1 ]; then
+        echo -e "${RED}✗ ${ENV_NAME}: nicht genau ein Slot laeuft: '${LAUFEND}'.${NC}"
+        return 1
+    fi
+    echo -e "${GREEN}✓ ${ENV_NAME}: genau ein Slot laeuft (${LAUFEND% })${NC}"
 }
 
 # One-time setup: deploy blue-green infrastructure to NAS
@@ -1844,7 +1861,14 @@ deploy_to_prod_gesperrt() {
 
     # Externer Check ok (oder nicht gefordert): JETZT erst den alten Slot stoppen — mit
     # Versions-Schutz: ein Container, der schon die neue Version meldet, wird nie gestoppt.
-    stop_slot "prod" "$ACTIVE_SLOT" "$RELEASE_VERSION"
+    # Karte 2623/2624: rc auswerten und am Ende genau einen laufenden Slot verlangen.
+    if ! stop_slot "prod" "$ACTIVE_SLOT" "$RELEASE_VERSION"; then
+        echo -e "${RED}=== Alter Slot ${ACTIVE_SLOT} NICHT gestoppt - Deploy rot ===${NC}"
+        return 1
+    fi
+    if ! genau_ein_slot_laeuft "prod"; then
+        return 1
+    fi
 
     # Erfolgreicher, extern bestätigter Deploy: aktuellen DB-Migrationsstand als "letzter guter" Marker
     # festhalten (dient dem Rollback-Guard des NÄCHSTEN Deploys). Best effort.
