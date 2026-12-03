@@ -62,6 +62,9 @@ case "$MOCK_MODUS" in
     vorhanden)  printf '# plaintext-guild: erzeugt von .woodpecker/registry.sh, zuletzt 1.629.0\nmodul x 1.629.0\n' ;;
     alt)        printf '# plaintext-guild: erzeugt von .woodpecker/registry.sh, zuletzt 1.628.0\n' ;;
     fehler)     exit 1 ;;
+    # Karte 2655 (schuetu 762): Basis 1.718.0 schon da, z-schuetu (Bibliotheken, Begleitdatei) erst spaeter.
+    basis_zuerst) printf 'plaintext-modul-index 1\nmodul plaintext-guild-basis 1.716.0 root-min=3.68.0\nmodul plaintext-z-guild 1.716.0 root-min=3.68.0\nmodul plaintext-modul-mailbox 3.2.2 root-min=3.68.0\nmodul plaintext-guild-basis 1.718.0 root-min=3.68.0\n' ;;
+    beide_da)   printf 'plaintext-modul-index 1\nmodul plaintext-guild-basis 1.716.0 root-min=3.68.0\nmodul plaintext-z-guild 1.716.0 root-min=3.68.0\nmodul plaintext-guild-basis 1.718.0 root-min=3.68.0\nmodul plaintext-z-guild 1.718.0 root-min=3.68.0\nmodul plaintext-guild-basis 1.719.0 root-min=3.68.0\n' ;;
     spaeter)    if [ "$z" -ge 3 ]; then printf '# …, zuletzt 1.629.0\n'; else printf '# …, zuletzt 1.628.0\n'; fi ;;
 esac
 EOS
@@ -106,6 +109,19 @@ pruefe "Meldung «ABBRUCH vor dem Slot-Start»" "ja" "$(grep -q 'ABBRUCH vor dem
 AUSGABE=$(warte_auf_registry_index "1.629.0" "green"); pruefe "modules: Version da -> rc 0" "0" "$?"
 export MOCK_QUELLE=nextcloud
 registry_quelle_ist_modules "green"; pruefe "Nextcloud-Quelle ist nicht modules -> rc 1" "1" "$?"
+
+echo "Karte 2655: alle Module der Vorversion muessen in der neuen Version dastehen (schuetu 762):"
+export MOCK_QUELLE=modules MOCK_MODUS=basis_zuerst
+registry_index_hat_version "1.718.0" "green"; pruefe "nur Basis da, z-Modul fehlt -> rc 1" "1" "$?"
+pruefe "fehlendes Modul benannt" "plaintext-z-guild" "$(echo $REGISTRY_FEHLT)"
+echo 0 > "$ZAEHLER"
+AUSGABE=$(warte_auf_registry_index "1.718.0" "green"); pruefe "modules: z-Modul kommt nie -> rc 1 (Abbruch)" "1" "$?"
+pruefe "Abbruch nennt das fehlende Modul" "ja" "$(grep -q 'fehlt: plaintext-z-guild' <<<"$AUSGABE" && echo ja || echo nein)"
+export MOCK_MODUS=beide_da
+registry_index_hat_version "1.718.0" "green"; pruefe "Basis und z-Modul da -> rc 0 (Vorversion 1.716.0, neuere 1.719.0 stoert nicht)" "0" "$?"
+registry_index_hat_version "1.716.0" "green"; pruefe "aelteste Version ohne Vorversion -> rc 0" "0" "$?"
+registry_index_hat_version "1.719.0" "green"; pruefe "1.719.0: z-Modul fehlt gegenueber 1.718.0 -> rc 1" "1" "$?"
+export MOCK_QUELLE=nextcloud
 
 echo "Karte 2623: REGISTRY_WARTE_AUS=true (guild, Basis-Modul mit eigener Versionsreihe):"
 export MOCK_QUELLE=modules MOCK_MODUS=modules
