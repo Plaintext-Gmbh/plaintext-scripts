@@ -133,6 +133,11 @@ Die erste gefundene Datei gewinnt; eine zweite wird nicht mehr gelesen.
 Fällt eine Prüfung durch: kein Umschalten, der neue Slot wird gestoppt, der alte bleibt aktiv, rc 1.
 Test: `./test-slot-waechter.sh`.
 
+**Registry-Warte** (`warte_auf_registry_index`, Karten 1646/2389): wartet vor dem Slot-Start, bis
+`<IMAGE_NAME>-basis <Release-Version>` im Index steht. Führt ein Repo sein Basis-Modul in einer eigenen
+Versionsreihe (guild: `plaintext-guild-basis` 2.0.x bei Release 1.685.0), setzt es `REGISTRY_WARTE_AUS=true`;
+sonst bricht jeder Deploy nach 1500 s ab. Test: `./test-registry-warte.sh`.
+
 **Migrationen:** Der neue Slot fährt Flyway (auch die der Module) gegen die geteilte DB schon beim Start,
 also **vor** dem Wächter. Der automatische Rückweg ist darum nur ohne neue Migration sauber; mit neuer
 Migration läuft danach der alte Code gegen das neue Schema (siehe Migration Guard unten, `assert_rollback_safe`).
