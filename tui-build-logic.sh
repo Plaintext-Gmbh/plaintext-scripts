@@ -1699,6 +1699,12 @@ registry_quelle_ist_modules() {
 
 warte_auf_registry_index() {
     local VERSION="$1" SLOT="$2" WARTE=0 MAX="$REGISTRY_WARTE_MAX_SEC" ABBRUCH=false
+    # Karte 2623: guild fuehrt plaintext-guild-basis in einer eigenen Versionsreihe (2.0.x), die Release-Version
+    # steht nie im Index - die Warte braeche jeden guild-Deploy nach 1500 s ab (Pipeline guild 1274).
+    if [ "${REGISTRY_WARTE_AUS:-}" == "true" ]; then
+        echo -e "${YELLOW}Registry-Warte aus (REGISTRY_WARTE_AUS=true): Basis-Modul nicht in der Release-Version im Index.${NC}"
+        return 0
+    fi
     if registry_quelle_ist_modules "$SLOT"; then
         MAX="$REGISTRY_WARTE_MODULES_MAX_SEC"; ABBRUCH=true
     fi

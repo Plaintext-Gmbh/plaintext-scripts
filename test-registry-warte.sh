@@ -107,6 +107,14 @@ AUSGABE=$(warte_auf_registry_index "1.629.0" "green"); pruefe "modules: Version 
 export MOCK_QUELLE=nextcloud
 registry_quelle_ist_modules "green"; pruefe "Nextcloud-Quelle ist nicht modules -> rc 1" "1" "$?"
 
+echo "Karte 2623: REGISTRY_WARTE_AUS=true (guild, Basis-Modul mit eigener Versionsreihe):"
+export MOCK_QUELLE=modules MOCK_MODUS=modules
+echo 0 > "$ZAEHLER"
+AUSGABE=$(REGISTRY_WARTE_AUS=true warte_auf_registry_index "1.685.0" "green"); pruefe "Schalter aus -> rc 0 ohne Warten" "0" "$?"
+pruefe "kein Index-Abruf" "0" "$(cat "$ZAEHLER")"
+pruefe "Meldung nennt den Schalter" "ja" "$(grep -q 'REGISTRY_WARTE_AUS' <<<"$AUSGABE" && echo ja || echo nein)"
+export MOCK_QUELLE=nextcloud
+
 echo "chef (394): Zugang nie auf der Kommandozeile (wget liest ihn aus einer Konfigdatei in /dev/shm):"
 cat > "$TMPDIR_TEST/wget" <<'EOW'
 #!/usr/bin/env bash
