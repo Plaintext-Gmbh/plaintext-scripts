@@ -1753,7 +1753,19 @@ registry_index_hat_version() {
     # `set -o pipefail` (Test-Muster, CI) waere die Pipeline rc 141 statt 0.
     INDEX=$(registry_indizes_im_slot "$SLOT" 2>/dev/null) || return 1
     grep -qE "zuletzt ${VERSION_ESC}([^0-9]|\$)" <<<"$INDEX" && return 0
-    grep -qE "^modul ${BASIS} ${VERSION_ESC} " <<<"$INDEX"
+    REGISTRY_FEHLT="$BASIS"
+    grep -qE "^modul ${BASIS} ${VERSION_ESC} " <<<"$INDEX" || return 1
+    # Karte 2655: das Basis-Modul steht sofort im Index, Module mit Bibliotheken erst nach ihrer Begleitdatei
+    # (schuetu 762: basis 1.718.0 da, z-schuetu nicht -> Slot startete, Waechter lehnte ab). Darum muss jedes Modul,
+    # das in der Vorversion des Basis-Moduls im Index stand, auch in VERSION dastehen.
+    local VORHER
+    VORHER=$({ awk -v b="$BASIS" -v v="$VERSION" '$1 == "modul" && $2 == b && $3 != v {print $3}' <<<"$INDEX"; echo "$VERSION"; } \
+        | sort -uV | grep -B1 -xF "$VERSION" | head -1)
+    REGISTRY_FEHLT=""
+    [ "$VORHER" == "$VERSION" ] && return 0
+    REGISTRY_FEHLT=$(awk -v p="$VORHER" -v v="$VERSION" '$1 == "modul" && $3 == p {alt[$2] = 1} $1 == "modul" && $3 == v {neu[$2] = 1}
+        END {for (m in alt) if (!(m in neu)) printf "%s ", m}' <<<"$INDEX")
+    [ -z "$REGISTRY_FEHLT" ]
 }
 
 # Liest der Slot (auch) von modules.plaintext.ch? Dann Abbruch statt Rueckfall (Karte 2389).
@@ -1777,11 +1789,11 @@ warte_auf_registry_index() {
     until registry_index_hat_version "$VERSION" "$SLOT"; do
         if [ "$WARTE" -ge "$MAX" ]; then
             if [ "$ABBRUCH" == "true" ]; then
-                echo -e "${RED}✗ modules-Index kennt ${VERSION} nach ${MAX}s nicht — ABBRUCH vor dem Slot-Start (Karte 2389).${NC}"
+                echo -e "${RED}✗ modules-Index kennt ${VERSION} nach ${MAX}s nicht (fehlt: ${REGISTRY_FEHLT:-?}) — ABBRUCH vor dem Slot-Start (Karte 2389).${NC}"
                 echo -e "${YELLOW}  Pruefen: Begleitdatei in Reposilite (Katalog-Lauf), Einleser auf modules, Ablage-Modulliste. Traffic bleibt auf ${SLOT}.${NC}"
                 return 1
             fi
-            echo -e "${YELLOW}⚠ Registry-Index kennt ${VERSION} nach ${MAX}s nicht — starte trotzdem (Rückfall greift, Auswahl-Weg erst nach erneutem Start).${NC}"
+            echo -e "${YELLOW}⚠ Registry-Index kennt ${VERSION} nach ${MAX}s nicht (fehlt: ${REGISTRY_FEHLT:-?}) — starte trotzdem (Rückfall greift, Auswahl-Weg erst nach erneutem Start).${NC}"
             return 0
         fi
         if [ "$WARTE" -eq 0 ]; then
@@ -2408,7 +2420,7 @@ do_release() {
 # Fehler). «Failed to deploy»/«Could not transfer» zaehlen nur mit 50x-/Netz-Kontext.
 deploy_fehler_ist_transient() { # $1 = Pfad zum Log des fehlgeschlagenen Versuchs
     grep -E '^\[ERROR\]' "$1" 2>/dev/null | grep -qiE \
-        'Failed to deploy.*50[234]|Could not transfer artifact.*50[234]|Could not transfer artifact.*(timed out|refused|reset|remaining)|status code:?[[:space:]]*50[234]|50[234] Bad Gateway|503 Service Unavailable|504 Gateway Timeout|Connection timed out|Connection refused|Connection reset|Could not resolve host|transfer closed with .* remaining|empty reply from server'
+        'Failed to deploy.*50[234]|Could not transfer artifact.*50[234]|Could not transfer artifact.*(timed out|refused|reset|remaining)|status code:?[[:space:]]*50[234]|50[234] Bad Gateway|503 Service Unavailable|504 Gateway Timeout|Connection timed out|Connection refused|Connection reset|Could not resolve host|Unknown host|name resolution|transfer closed with .* remaining|empty reply from server'
 }
 
 # Karte 1651: Fuehrt ein Kommando aus und wiederholt es bei VORUEBERGEHENDEN Fehlern,
@@ -2444,7 +2456,7 @@ retry_transient() {
             echo -e "${RED}✗ Echter Fehler (401/403) — Karte 1651: kein Retry.${NC}"
             return "$rc"
         fi
-        if ! grep -qiE '50[234] Bad Gateway|503 Service Unavailable|504 Gateway Timeout|status code:?[[:space:]]*50[234]|returned error:?[[:space:]]*50[234]|HTTP/(1\.[01]|2)[[:space:]]+50[234]|timed out|Connection refused|Connection reset|Connection closed|Could not resolve host|transfer closed with .* remaining|empty reply from server' "$tmp"; then
+        if ! grep -qiE '50[234] Bad Gateway|503 Service Unavailable|504 Gateway Timeout|status code:?[[:space:]]*50[234]|returned error:?[[:space:]]*50[234]|HTTP/(1\.[01]|2)[[:space:]]+50[234]|timed out|Connection refused|Connection reset|Connection closed|Could not resolve host|Unknown host|name resolution|transfer closed with .* remaining|empty reply from server' "$tmp"; then
             rm -f "$tmp"
             return "$rc"
         fi
@@ -2629,7 +2641,7 @@ do_release_bauen_und_veroeffentlichen() {
             # Obergrenze 1 — und nur der Upload (`mvn deploy`, kein clean, kein zweiter Vollbau).
             if [ "${RELEASE_UPLOAD_RETRY:-true}" == "true" ]; then
                 local RETRY_WAIT="${RELEASE_UPLOAD_RETRY_WAIT:-30}"
-                echo -e "${YELLOW}⟳ RETRY (1 von 1): Upload voruebergehend gescheitert (HTTP 5xx).${NC}"
+                echo -e "${YELLOW}⟳ RETRY (1 von 1): Upload voruebergehend gescheitert (HTTP 5xx, Netz oder DNS).${NC}"
                 echo -e "${YELLOW}  Warte ${RETRY_WAIT}s und wiederholt 'mvn deploy' genau EINMAL (kein clean — der Bau steht).${NC}"
                 echo -e "${YELLOW}  Abschaltbar mit RELEASE_UPLOAD_RETRY=false.${NC}"
                 sleep "$RETRY_WAIT"

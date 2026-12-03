@@ -53,6 +53,9 @@ case "$MOCK_MODUS" in
         echo "403 Forbidden" >&2; exit 1 ;;
     zahl_502)
         echo "Tests run: 502, Failures: 0" >&2; exit 1 ;;
+    einmal_dns)
+        if [ "$z" -eq 1 ]; then echo "ssh: Could not resolve hostname github.com: Temporary failure in name resolution" >&2; exit 1; fi
+        echo "ok"; exit 0 ;;
     harter_fehler)
         echo "COMPILATION ERROR: irgendwas" >&2; exit 1 ;;
 esac
@@ -90,6 +93,7 @@ run_case "dauerhafter 502 -> gibt nach Obergrenze auf" dauer_502 1 3 "gescheiter
 run_case "401/403 -> kein Retry, sofort Abbruch" immer_403 1 1 "kein Retry"
 run_case "Zahl 502 im Log -> kein Retry (Wortgrenzen)" zahl_502 1 1 ""
 run_case "harter Fehler -> kein Retry" harter_fehler 1 1 ""
+run_case "Karte 2655: DNS-Aussetzer beim Push -> Erfolg nach Versuch 2" einmal_dns 0 2 "Versuch 2/3"
 
 echo "== deploy_fehler_ist_transient (Einordnung nur an [ERROR]-Deploy-Zeilen) =="
 run_logcase() { # run_logcase <name> <log-inhalt> <erwartung: transient|nicht>
@@ -106,6 +110,10 @@ run_logcase "Deploy 502 (status code) -> transient" \
     "[ERROR] Failed to deploy artifacts: Could not transfer artifact x.pom: status code: 502" "transient"
 run_logcase "Deploy 401 -> nicht transient" \
     "[ERROR] Failed to deploy: status code: 401, reason: Unauthorized" "nicht"
+run_logcase "Karte 2655: DNS-Fehler maven.plaintext.ch (schuetu 760) -> transient" \
+    "[ERROR] Failed to execute goal org.apache.maven.plugins:maven-deploy-plugin:3.1.4:deploy (default-deploy) on project plaintext-schuetu-parent: Failed to deploy artifacts: Could not transfer artifact ch.plaintext:plaintext-schuetu-parent:pom:1.717.0 from/to plaintext-nas (https://maven.plaintext.ch/releases): Unknown host maven.plaintext.ch: Temporary failure in name resolution" "transient"
+run_logcase "Unknown host nur in INFO-Zeile -> nicht transient" \
+    "[INFO] Unknown host foo\n[ERROR] COMPILATION ERROR: symbol not found" "nicht"
 run_logcase "Netz-Abbruch beim Uebertragen -> transient" \
     "[ERROR] Could not transfer artifact x.jar: transfer closed with 1234 bytes remaining" "transient"
 
