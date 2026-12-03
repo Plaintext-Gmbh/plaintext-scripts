@@ -18,9 +18,10 @@ pruefe() { if [ "$2" = "$3" ]; then printf '  ok   %s\n' "$1";
 koerper() { awk "/^$1\\(\\) \\{/,/^\\}/" "$SKRIPT"; }
 [ -n "$(koerper pruefe_slot_vor_umschalten)" ] || { echo "FEHL: pruefe_slot_vor_umschalten nicht in $SKRIPT"; exit 2; }
 eval "$(koerper pruefe_slot_vor_umschalten)"
+eval "$(koerper rauchtest_testkonto)"
 
 export GREEN='' YELLOW='' RED='' BLUE='' NC=''
-export DEPLOY_SERVER=mock DEPLOY_PATH=/d
+export DEPLOY_SERVER=mock DEPLOY_PATH=/d IMAGE_NAME=plaintext-app
 NAS=$(mktemp -d); export NAS
 trap 'rm -rf "$NAS"' EXIT
 
@@ -36,6 +37,11 @@ case "$c" in
     *"/nosec/version"*) cat "$NAS/version" ;;
     *"localhost:8080/login.html") [ -e "$NAS/login_ok" ] ;;
     *"localhost:8080/") [ -e "$NAS/start_ok" ] ;;
+    "test -s .tokens/plaintext-app-testkonto && "*printenv*) [ -e "$NAS/tk_da" ] ;;
+    "{ cat .tokens/plaintext-app-testkonto; echo; cat; } | sudo docker exec -i plaintext-app-prod-green "*)
+        printf '%s\n' "$c" > "$NAS/tk_befehl"; cat > "$NAS/tk_stdin"
+        if [ -e "$NAS/tk_rot" ]; then echo "rot: mailbox.html"; echo "angemeldet, Menueseiten 3, rot 1"; exit 1; fi
+        echo "angemeldet, Menueseiten 3, rot 0" ;;
     *) echo "unerwartet: $c" >&2; exit 99 ;;
 esac
 EOS
@@ -43,7 +49,7 @@ chmod +x "$NAS/ssh"
 export PATH="$NAS:$PATH"
 
 gut() {
-    rm -f "$NAS"/*_ok "$NAS/lader"
+    rm -f "$NAS"/*_ok "$NAS/lader" "$NAS"/tk_*
     touch "$NAS/lader" "$NAS/login_ok" "$NAS/start_ok"
     printf 'zeit=x\nergebnis=OK\ngrund=\ngeladen=a:1,b:1,c:1\n' > "$NAS/neu"
     printf 'zeit=x\nergebnis=OK\ngrund=\ngeladen=a:1,b:1,c:1\n' > "$NAS/alt"
@@ -87,6 +93,18 @@ pruefe "login.html nicht 200 -> rc 1" 1 "$(w)"
 
 gut; rm "$NAS/start_ok"
 pruefe "Startseite / nicht 200 -> rc 1" 1 "$(w)"
+
+echo "eingeloggter Rauchtest mit Testkonto (Karte 2622):"
+gut
+pruefe "ohne Testkonto/Schluessel -> rc 0" 0 "$(w)"
+pruefe "  ... aber laut gewarnt" ja "$(grep -q 'eingeloggter Rauchtest UEBERSPRUNGEN' "$NAS/out" && echo ja || echo nein)"
+gut; touch "$NAS/tk_da"
+pruefe "Testkonto, alle Seiten gut -> rc 0" 0 "$(w)"
+pruefe "  ... Logzeile" ja "$(grep -q 'Menueseiten 3, rot 0' "$NAS/out" && echo ja || echo nein)"
+pruefe "  ... Schluessel nur per Datei auf dem NAS, Skript ueber stdin" ja "$(grep -q 'umask 077' "$NAS/tk_stdin" && ! grep -q 'Bearer [^%]' "$NAS/tk_befehl" && echo ja || echo nein)"
+gut; touch "$NAS/tk_da" "$NAS/tk_rot"
+pruefe "Testkonto, eine Menueseite rot -> rc 1" 1 "$(w)"
+pruefe "  ... nennt die Seite, alter Slot bleibt" ja "$(grep -q 'rot: mailbox.html' "$NAS/out" && grep -q 'blue bleibt aktiv' "$NAS/out" && echo ja || echo nein)"
 
 echo "deploy_blue_green (Umschalten nur nach bestandenem Waechter):"
 eval "$(koerper deploy_blue_green)"
