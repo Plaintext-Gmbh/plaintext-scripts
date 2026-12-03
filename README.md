@@ -154,9 +154,21 @@ The deploy logic therefore keeps a marker `${DEPLOY_PATH}/migver-<env>` (highest
 automatic rollback it compares the current DB rank against the marker:
 
 - rank unchanged → rollback proceeds as before;
-- rank increased (a migration ran this deploy) → **rollback is blocked**; the new (migrated) slot
-  stays active (its code matches the schema) and the operator is told to either forward-fix or
-  `restore_prod_db '<backup>'` + `switch_active <env> <old-slot>` manually.
+- rank increased, but only **compatible (expand) migrations** ran (Karte 2632) → rollback proceeds;
+  the old code tolerates new tables, nullable/defaulted columns and indexes;
+- rank increased and at least one migration is a **contract** migration (description `contract …`),
+  older than `FLYWAY_VERTRAEGLICH_AB` (not linted) or unversioned (`R__`), or the query fails →
+  **rollback is blocked**; the new (migrated) slot stays active (its code matches the schema) and the
+  operator is told to either forward-fix or `restore_prod_db '<backup>'` + `switch_active <env> <old-slot>` manually.
+
+**Rule (Karte 2632, expand/contract):** every migration must be compatible with the old slot. Destructive
+statements (DROP TABLE/COLUMN/VIEW, RENAME, type change, SET NOT NULL, ADD … NOT NULL without DEFAULT,
+DELETE, UPDATE, TRUNCATE) only in a migration marked `-- contract: nach <version>` in its first 10 lines
+**and** named `V<n>__contract_…`, at the earliest in the release after the one that retires the old code.
+`quality/flyway-dubletten-lint.sh` enforces this for migrations with version ≥ `FLYWAY_VERTRAEGLICH_AB`
+(default 1796252400 = 03.12.2026, ratchet; older ones untouched). Last resort before any new migration
+(contract included): the deploy takes a `pg_dump` before the slot starts (`backup_noetig`, `BACKUP_KEEP_DEPLOY`, default 5).
+Tests: `./test-rollback-guard.sh`, lint self-test runs on every call.
 
 Fail-open: if the marker is missing (first deploy after this change) or the DB is unreachable, the
 old behaviour is kept (unless `MIGRATION_GUARD_STRICT=true`). `MIGRATION_GUARD_DISABLE=true` turns

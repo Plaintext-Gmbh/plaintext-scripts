@@ -126,6 +126,63 @@ merge_vorschau() {
              <(printf '%s\n' "$geloescht" | grep -v '^$')
 }
 
+# ── Karte 2632: nur vertraegliche Migrationen (expand/contract) ───────────────
+# Der alte Slot laeuft nach dem Start des neuen weiter gegen dieselbe DB; ein Rueckweg schaltet
+# auf ihn zurueck. Darum muss jede Migration mit dem ALTEN Code vertraeglich sein: neue Tabellen,
+# neue Spalten mit Default/NULL, Indizes, Daten ergaenzen. Zerstoerendes nur als markierte
+# «contract»-Migration: Kopfzeile `-- contract: nach <version>` UND Dateiname `V<n>__contract_…`
+# (der Wächter assert_rollback_safe erkennt sie an der description in flyway_schema_history).
+# Sperrklinke: geprueft werden nur Migrationen mit Version >= FLYWAY_VERTRAEGLICH_AB (Unix-Epoch,
+# Vorgabe 03.12.2026 00:00 MEZ); bestehende bleiben unberuehrt.
+# ponytail: Mustersuche auf Text ohne Kommentare, kein SQL-Parser. Ein Schluesselwort in einem
+# String-Literal ('drop table') meldet faelschlich; dann die Datei als contract markieren oder umformulieren.
+FLYWAY_VERTRAEGLICH_AB="${FLYWAY_VERTRAEGLICH_AB:-1796252400}"
+
+# Gibt je zerstoerender Anweisung eine Zeile aus (leer = vertraeglich). Liest SQL auf stdin.
+zerstoerend_finden() {
+    perl -0777 -ne '
+        s{/\*.*?\*/}{ }gs; s{--[^\n]*}{}g;
+        for my $st (split /;/) {
+            (my $t = lc $st) =~ s/\s+/ /g; $t =~ s/^ //;
+            next if $t eq "";
+            my @r;
+            push @r, "DROP" if $t =~ /\bdrop (table|column|schema|view|materialized view|sequence|type)\b/
+                            || $t =~ /\balter table\b.*\bdrop (?!constraint|index|default|not null)\w/;
+            push @r, "RENAME" if $t =~ /\brename\b/;
+            push @r, "Typaenderung" if $t =~ /\balter column \S+ (set data )?type\b/;
+            push @r, "SET NOT NULL" if $t =~ /\bset not null\b/;
+            push @r, "NOT NULL ohne Default" if $t =~ /\balter table\b/ && $t =~ /\badd\b/ && $t =~ /\bnot null\b/
+                            && $t !~ /\bdefault\b/ && $t !~ /\bset not null\b/;
+            push @r, "DELETE" if $t =~ /\bdelete from\b/;
+            push @r, "TRUNCATE" if $t =~ /\btruncate\b/;
+            push @r, "UPDATE" if $t =~ /\bupdate \S+ set\b/;
+            print join(", ", @r), ": ", substr($t, 0, 120), "\n" if @r;
+        }'
+}
+
+# Liest Pfade (relativ zu $1) auf stdin, prueft die ab dem Stichtag. Rueckgabe 1 bei Verstoss.
+vertraeglich_pruefen() {
+    local wurzel="$1" pfad version kopf befund fehler=0
+    while IFS= read -r pfad; do
+        [ -n "$pfad" ] || continue
+        version="$(version_aus_pfad "$pfad")"
+        [[ "$version" =~ ^[0-9]+$ ]] && [ "$version" -ge "$FLYWAY_VERTRAEGLICH_AB" ] || continue
+        kopf="$(head -n 10 -- "$wurzel/$pfad" | grep -iE '^[[:space:]]*--[[:space:]]*contract:[[:space:]]*nach[[:space:]]+[0-9]' || true)"
+        if [ -n "$kopf" ]; then
+            case "$(basename -- "$pfad")" in
+                V*__contract_*) ;;
+                *) echo "  $pfad: Kopfzeile «contract» ohne Dateiname V<n>__contract_… (der Wächter erkennt sie sonst nicht)"; fehler=1 ;;
+            esac
+            continue
+        fi
+        befund="$(zerstoerend_finden < "$wurzel/$pfad")"
+        if [ -n "$befund" ]; then
+            echo "  $pfad:"; printf '%s\n' "$befund" | sed 's/^/    /'; fehler=1
+        fi
+    done
+    return $fehler
+}
+
 # ── Selbsttest: der Check muss in BEIDE Richtungen belegt sein ────────────────
 # Ohne ihn kann ein kaputtes find/grep/sed NICHTS finden und "gruen" melden — der Fehler
 # saehe aus wie ein sauberes Repo. Genau diese Falle ist der Grund, warum es diese Datei gibt:
@@ -194,6 +251,25 @@ selbsttest() {
         echo "::error::Selbsttest fehlgeschlagen — ueber 'git ls-files' wird das Duplikat NICHT gefunden (rc=$rc). Genau dieser Weg laeuft in der CI."
         return 1
     fi
+
+
+    # ── Karte 2632: vertraegliche Migrationen ──
+    local v="$FLYWAY_VERTRAEGLICH_AB" m="$t/vt/db/migration"
+    mkdir -p "$m"
+    printf 'ALTER TABLE a DROP COLUMN b;\n' > "$m/V$((v + 1))__spalte_weg.sql"
+    ausgabe="$(printf 'db/migration/V%s__spalte_weg.sql\n' $((v + 1)) | vertraeglich_pruefen "$t/vt")"
+    if [ $? -ne 1 ]; then echo "::error::Selbsttest 2632: DROP COLUMN ohne Markierung wird NICHT gemeldet."; return 1; fi
+    printf -- '-- contract: nach 2.2160.0\nALTER TABLE a DROP COLUMN b;\n' > "$m/V$((v + 2))__contract_spalte_weg.sql"
+    printf -- '-- contract: nach 2.2160.0\nDROP TABLE a;\n' > "$m/V$((v + 3))__tabelle_weg.sql"
+    printf -- '-- alt: DROP TABLE x;\nCREATE TABLE n (id bigint NOT NULL);\nALTER TABLE a ADD COLUMN c text;\nALTER TABLE a ADD COLUMN d int NOT NULL DEFAULT 0;\nCREATE INDEX i ON a(c);\nINSERT INTO a(c) VALUES (%s);\nALTER TABLE a DROP CONSTRAINT k;\n' "'x'" > "$m/V$((v + 4))__additiv.sql"
+    printf 'DROP TABLE alt;\n' > "$m/V$((v - 1))__vor_stichtag.sql"
+    printf 'UPDATE a SET c = 1;\n' > "$m/V$((v + 5))__daten.sql"
+    ausgabe="$(printf 'db/migration/V%s__contract_spalte_weg.sql\ndb/migration/V%s__additiv.sql\ndb/migration/V%s__vor_stichtag.sql\n' $((v + 2)) $((v + 4)) $((v - 1)) | vertraeglich_pruefen "$t/vt")"
+    if [ $? -ne 0 ]; then echo "::error::Selbsttest 2632: markierte contract-, additive oder Alt-Migration wird faelschlich gemeldet:"; printf '%s\n' "$ausgabe"; return 1; fi
+    ausgabe="$(printf 'db/migration/V%s__tabelle_weg.sql\n' $((v + 3)) | vertraeglich_pruefen "$t/vt")"
+    if [ $? -ne 1 ]; then echo "::error::Selbsttest 2632: contract-Kopfzeile ohne Dateinamen V<n>__contract_ wird NICHT gemeldet."; return 1; fi
+    ausgabe="$(printf 'db/migration/V%s__daten.sql\n' $((v + 5)) | vertraeglich_pruefen "$t/vt")"
+    if [ $? -ne 1 ]; then echo "::error::Selbsttest 2632: UPDATE auf Bestandsdaten wird NICHT gemeldet."; return 1; fi
 
     echo "Selbsttest bestanden: kuenstliches Duplikat wird ueber find UND git ls-files rot; sauberer Baum (U…, R__, Datei ausserhalb db/migration) bleibt gruen."
     return 0
@@ -265,3 +341,13 @@ if [ "$FEHLER" -ne 0 ]; then
 fi
 
 echo "Keine doppelte Flyway-Versionsnummer — sauber."
+
+# Karte 2632: nur vertraegliche Migrationen ab dem Stichtag (Sperrklinke).
+BEFUND="$(dateien_finden "$WURZEL" | vertraeglich_pruefen "$WURZEL")"
+if [ $? -ne 0 ]; then
+    echo "::error::Nicht vertraegliche Flyway-Migration (Karte 2632). Der alte Slot laeuft gegen dieselbe DB weiter und ist der Rueckweg. Zerstoerendes (DROP, RENAME, Typaenderung, NOT NULL ohne Default, DELETE/UPDATE/TRUNCATE) nur als contract-Migration: Kopfzeile '-- contract: nach <version>' und Dateiname 'V<n>__contract_…', fruehestens im Release nach dem, das den alten Code abloest."
+    printf '%s\n' "$BEFUND"
+    exit 1
+fi
+echo "Vertraeglichkeit: Migrationen ab Version $FLYWAY_VERTRAEGLICH_AB geprueft — sauber."
+
