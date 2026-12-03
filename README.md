@@ -146,6 +146,12 @@ Test: `./test-slot-waechter.sh`.
 Versionsreihe (guild: `plaintext-guild-basis` 2.0.x bei Release 1.685.0), setzt es `REGISTRY_WARTE_AUS=true`;
 sonst bricht jeder Deploy nach 1500 s ab. Test: `./test-registry-warte.sh`.
 
+**Signaturprüfung der Module** (Karte 2630, früher von Hand auf module-demo): `./test-signatur-negativprobe.sh`
+baut den Lader aus plaintext-root-v2 master und lässt ihn (`ModulLader --einbetten`) eine lokale Registry mit
+Wegwerf-Schlüssel lesen.
+Echte Zeile → eingebettet; Version geändert und alte Signatur behalten, oder fremder Schlüssel → Abbruch
+«Signatur ungueltig». Läuft in der CI (shellcheck-Workflow).
+
 **Migrationen:** Der neue Slot fährt Flyway (auch die der Module) gegen die geteilte DB schon beim Start,
 also **vor** dem Wächter. Der automatische Rückweg ist darum nur ohne neue Migration sauber; mit neuer
 Migration läuft danach der alte Code gegen das neue Schema (siehe Migration Guard unten, `assert_rollback_safe`).

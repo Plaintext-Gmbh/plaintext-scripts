@@ -50,3 +50,12 @@ steps:
       - . ./.woodpecker/waechter.sh
       - pip install -q pyyaml
       - python3 laufzeit-module/modul-auf-demo --selbsttest
+
+  # Karte 2630: Negativprobe «manipulierte Signatur» (früher von Hand auf module-demo) mit dem neuesten
+  # Lader aus plaintext-root-v2 master (javac); Wegwerf-Schlüssel, ohne Secret.
+  signatur-negativprobe:
+    image: eclipse-temurin:21-jdk-alpine
+    commands:
+      - apk add --no-cache bash git openssl >/dev/null
+      - . ./.woodpecker/waechter.sh
+      - ./test-signatur-negativprobe.sh
