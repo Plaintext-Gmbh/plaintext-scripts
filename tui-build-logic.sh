@@ -1085,11 +1085,56 @@ pruefe_slot_vor_umschalten() {
         fi
     done
 
+    rauchtest_testkonto "$CONTAINER" || FEHLER=1
+
     if [ "$FEHLER" -ne 0 ]; then
         echo -e "${RED}✗ Wächter: ${ENV_NAME}-${NEU} NICHT umgeschaltet, ${ALT} bleibt aktiv.${NC}"
         return 1
     fi
     echo -e "${GREEN}✓ Wächter: ${ENV_NAME}-${NEU} bestanden - Umschalten erlaubt.${NC}"
+    return 0
+}
+
+# Karte 2622: eingeloggter Rauchtest im neuen Slot mit dem Testkonto der Instanz (root >= 3.110.0).
+# Einmal-Link holen, anmelden, dann index.html und jede Menueseite (je Fachmodul): 200, keine Umleitung
+# (also angemeldet), keine Fehlerseite. Der Schluessel liegt auf dem NAS in ${TESTKONTO_SCHLUESSEL_DATEI}
+# (Standard .tokens/<image>-testkonto im Home des Deploy-Benutzers, 600) und geht nur ueber stdin in den Container, nie auf eine
+# Kommandozeile. Ohne Testkonto im Container oder ohne Schluesseldatei: laute Warnung, rc 0.
+# rauchtest_testkonto CONTAINER
+rauchtest_testkonto() {
+    local CONTAINER="$1"
+    local DATEI="${TESTKONTO_SCHLUESSEL_DATEI:-.tokens/${IMAGE_NAME}-testkonto}"  # relativ zum Home von DEPLOY_SERVER
+    if ! ssh ${DEPLOY_SERVER} "test -s ${DATEI} && sudo docker exec ${CONTAINER} printenv PLAINTEXT_TESTKONTO_BENUTZER >/dev/null"; then
+        echo -e "${YELLOW}⚠⚠ Wächter: kein Testkonto oder kein Schluessel (${DATEI}) fuer ${CONTAINER} - eingeloggter Rauchtest UEBERSPRUNGEN.${NC}"
+        return 0
+    fi
+    local AUS RC
+    AUS=$(ssh ${DEPLOY_SERVER} "{ cat ${DATEI}; echo; cat; } | sudo docker exec -i ${CONTAINER} sh -c 'IFS= read -r K; eval \"\$(cat)\"'" <<'EOS'
+umask 077
+T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+printf 'header = Authorization: Bearer %s\n' "$K" > "$T/rc"; K=
+B=http://localhost:8080
+P=$(WGETRC="$T/rc" wget -qO- --post-data= "$B/nosec/testkonto/link") || { echo "Einmal-Link nicht ausgestellt"; exit 1; }
+rm -f "$T/rc"
+case "$P" in /nosec/testkonto/anmelden\?t=*) ;; *) echo "Einmal-Link: unerwartete Antwort"; exit 1;; esac
+wget -q -O /dev/null --save-cookies "$T/c" --keep-session-cookies --max-redirect=0 "$B$P" 2>/dev/null
+# Das Sitzungs-Cookie ist "secure", wget spricht hier http: darum als Header mitgeben.
+printf 'header = Cookie: %s\n' "$(awk -F'\t' 'NF>=7 {printf "%s%s=%s", s, $6, $7; s="; "}' "$T/c")" > "$T/rc"
+seite() { WGETRC="$T/rc" wget -q -O "$T/s" --max-redirect=0 "$B/$1" 2>/dev/null \
+    && ! grep -qiE 'Internal Server Error|An Error Occurred|ViewExpiredException|jakarta\.faces\.FacesException' "$T/s"; }
+seite index.html || { echo "Anmeldung: index.html nicht 200"; exit 1; }
+grep -oE 'href="[^"#?/][^"#?]*\.x?html"' "$T/s" | sed 's/^href="//;s/"$//' | sort -u > "$T/links"
+N=0; ROT=0
+while read -r p; do N=$((N+1)); seite "$p" || { ROT=$((ROT+1)); echo "rot: $p"; }; done < "$T/links"
+echo "angemeldet, Menueseiten $N, rot $ROT"
+[ "$N" -gt 0 ] && [ "$ROT" -eq 0 ]
+EOS
+    ); RC=$?
+    echo "Rauchtest Testkonto: ${AUS}" | head -20
+    if [ "$RC" -ne 0 ]; then
+        echo -e "${RED}✗ Rauchtest Testkonto: nicht bestanden (rc ${RC}).${NC}"
+        return 1
+    fi
     return 0
 }
 
