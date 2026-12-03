@@ -147,7 +147,8 @@ Versionsreihe (guild: `plaintext-guild-basis` 2.0.x bei Release 1.685.0), setzt 
 sonst bricht jeder Deploy nach 1500 s ab. Test: `./test-registry-warte.sh`.
 
 **Signaturprüfung der Module** (Karte 2630, früher von Hand auf module-demo): `./test-signatur-negativprobe.sh`
-lässt den neuesten Lader-Release (`ModulLader --einbetten`) eine lokale Registry mit Wegwerf-Schlüssel lesen.
+baut den Lader aus plaintext-root-v2 master und lässt ihn (`ModulLader --einbetten`) eine lokale Registry mit
+Wegwerf-Schlüssel lesen.
 Echte Zeile → eingebettet; Version geändert und alte Signatur behalten, oder fremder Schlüssel → Abbruch
 «Signatur ungueltig». Läuft in der CI (shellcheck-Workflow).
 

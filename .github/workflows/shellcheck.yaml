@@ -50,7 +50,7 @@ jobs:
         run: python3 laufzeit-module/modul-auf-demo --selbsttest
 
       # Karte 2630: Negativprobe «manipulierte Signatur» (früher von Hand auf module-demo) mit dem neuesten
-      # Lader-Release aus maven.plaintext.ch; Wegwerf-Schlüssel, ohne Secret.
+      # Lader aus plaintext-root-v2 master (javac); Wegwerf-Schlüssel, ohne Secret.
       - name: test-signatur-negativprobe
         if: steps.motor.outputs.zustaendig == 'true'
         run: JAVA_HOME="$JAVA_HOME_21_X64" ./test-signatur-negativprobe.sh

@@ -13,15 +13,17 @@
 #   gruen  echte Zeile (Version 1.0.0, eigene Signatur)          -> rc 0, Modul eingebettet
 #   rot    Version auf 1.0.1 geändert, Signatur von 1.0.0 behalten -> rc 1, «Signatur ungueltig»
 #   rot    echte Zeile, aber anderer öffentlicher Schlüssel        -> rc 1, «Signatur ungueltig»
-# Die Hülle ist ein leeres Jar mit den Manifest-Attributen einer Hülle (Version = Lader-Version).
+# Die Hülle ist ein leeres Jar mit den Manifest-Attributen einer Hülle.
 #
 # Aufruf:  ./test-signatur-negativprobe.sh [lader.jar]
-#   ohne Argument: neuester Release von ch.plaintext.v2:plaintext-root-lader aus $MAVEN
-# Umgebung: JAVA_HOME (JDK >= 21, braucht java und jar), MAVEN (Standard https://maven.plaintext.ch/releases).
+#   ohne Argument: der Lader wird aus plaintext-root-v2 master (öffentlich) mit javac gebaut; er hat im
+#   Hauptcode keine Abhängigkeiten. maven.plaintext.ch ginge auch, ist aber nur im LAN erreichbar, nicht
+#   vom GitHub-Runner.
+# Umgebung: JAVA_HOME (JDK >= 21, braucht java, javac und jar), ROOT_V2 (Standard das GitHub-Repo).
 set -euo pipefail
 
 BIN="${JAVA_HOME:+$JAVA_HOME/bin/}"
-MAVEN="${MAVEN:-https://maven.plaintext.ch/releases}"
+ROOT_V2="${ROOT_V2:-https://github.com/Plaintext-Gmbh/plaintext-root-v2.git}"
 ARBEIT="$(mktemp -d)"
 trap 'rm -rf "$ARBEIT"' EXIT
 cd "$ARBEIT"
@@ -33,15 +35,15 @@ pruefe() { if [ "$2" = "$3" ]; then printf '  ok   %s\n' "$1";
 
 if [ $# -ge 1 ]; then
     cp "$1" lader.jar
+    echo "Lader: $1"
 else
-    G="$MAVEN/ch/plaintext/v2/plaintext-root-lader"
-    V="$(curl -fsS "$G/maven-metadata.xml" | sed -n 's:.*<release>\(.*\)</release>.*:\1:p')"
-    [ -n "$V" ] || { echo "keine Release-Version in $G/maven-metadata.xml" >&2; exit 2; }
-    curl -fsS -o lader.jar "$G/$V/plaintext-root-lader-$V.jar"
+    git clone -q --depth 1 "$ROOT_V2" rv2
+    echo "Lader: plaintext-root-v2 $(git -C rv2 log -1 --format='%h %cs')"
+    mkdir cls
+    find rv2/plaintext-root-lader/src/main/java -name '*.java' -print0 | xargs -0 "${BIN}javac" -nowarn -d cls
+    "${BIN}jar" --create --file lader.jar -C cls .
 fi
-LV="$(unzip -p lader.jar META-INF/MANIFEST.MF | sed -n 's/^Implementation-Version: *\([0-9.]*\).*/\1/p' | head -1)"
-[ -n "$LV" ] || { echo "lader.jar ohne Implementation-Version im Manifest" >&2; exit 2; }
-echo "Lader $LV"
+LV=3.0.0   # Hülle und root-min gleich: die Kompatibilität passt, geprüft wird nur die Signatur
 
 # Hülle: nur das Manifest, an dem huelleAusManifest() sie erkennt
 printf 'Start-Class: x.Huelle\nPlaintext-Root-Version: %s\nPlaintext-Root-Kompatibel-Ab: %s\n' "$LV" "$LV" > mf
