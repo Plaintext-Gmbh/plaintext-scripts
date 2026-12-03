@@ -776,9 +776,30 @@ assert_rollback_safe() {
         return 0
     fi
     if [ "$CURRENT" -gt "$MARKER" ]; then
+        # Karte 2632: nach nur vertraeglichen Migrationen (expand) bleibt der Rueckweg erlaubt. Gesperrt bleibt er
+        # nach einer contract-Migration (description «contract …») und nach allem, was der Lint nicht gesehen hat:
+        # Version vor dem Stichtag oder ohne Epoch-Nummer (R__). Nicht ermittelbar -> gesperrt.
+        local N
+        N=$(migrationen_ohne_rueckweg "$ENV_NAME" "$MARKER")
+        if [ "$N" == "0" ]; then
+            echo -e "${YELLOW}Migrations-Guard (${ENV_NAME}): seit rank ${MARKER} nur vertraegliche Migrationen (bis ${CURRENT}) -> Rueckweg erlaubt (Karte 2632).${NC}" >&2
+            return 0
+        fi
+        echo -e "${RED}Migrations-Guard (${ENV_NAME}): seit rank ${MARKER} ${N:-?} Migration(en) ohne Rueckweg (contract, vor Stichtag oder unbekannt).${NC}" >&2
         return 1
     fi
     return 0
+}
+
+# Karte 2632: Zahl der seit MARKER gelaufenen Migrationen, die den Rueckweg sperren (leer bei Fehler).
+migrationen_ohne_rueckweg() {
+    local ENV_NAME="$1" MARKER="$2"
+    local _DB_CONTAINER="${DB_CONTAINER_PREFIX:-${IMAGE_NAME}}-db-${ENV_NAME}"
+    local _DB_NAME="${DB_NAME:-${IMAGE_NAME}}"
+    local AB="${FLYWAY_VERTRAEGLICH_AB:-1796252400}"
+    ssh -o ConnectTimeout=8 ${DEPLOY_SERVER} \
+        "sudo docker exec ${_DB_CONTAINER} psql -U plaintext -d ${_DB_NAME} -tAc \"SELECT count(*) FROM flyway_schema_history WHERE installed_rank > ${MARKER} AND (description ILIKE 'contract%' OR CASE WHEN COALESCE(version,'') ~ '^[0-9]+\$' THEN version::numeric < ${AB} ELSE true END)\" 2>/dev/null" \
+        2>/dev/null | tr -dc '0-9'
 }
 
 # Switch nginx upstream to the specified slot
