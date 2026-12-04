@@ -184,6 +184,9 @@
       VERSIONS-GEPINNT auf @1.17.1 (Regel 1). Zieht Boot eine neue micrometer-Version, meldet
       der Scanner den Fund wieder. Dann ist derselbe Eintrag von Hand auf die neue Version zu
       setzen, nach erneutem Blick in die NVD.
+      NACHTRAG (Karte 2675, 04.12.2026): Boot zieht 1.17.2, fwtool stand darum auf BREACHED.
+      NVD-API erneut abgefragt (lastModified 2026-11-11): weiterhin nur prometheus:prometheus
+      < 3.5.3 und 3.6.0 bis < 3.11.3. Eintrag auf 1.17.1 und 1.17.2 erweitert.
       PRUEFEN-AB: 2027-03-01.
     -->
     <suppress>
@@ -193,7 +196,7 @@
             micrometer-registry-prometheus abgeleitet. Unterdrueckt wird die falsche CPE, nicht
             die CVE. Karte 1338. PRUEFEN-AB: 2027-03-01.
         ]]></notes>
-        <packageUrl regex="true">^pkg:maven/io\.micrometer/micrometer-registry-prometheus@1\.17\.1$</packageUrl>
+        <packageUrl regex="true">^pkg:maven/io\.micrometer/micrometer-registry-prometheus@1\.17\.[12]$</packageUrl>
         <cpe>cpe:/a:prometheus:prometheus</cpe>
     </suppress>
 
