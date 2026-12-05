@@ -44,7 +44,7 @@ steps:
   # Karte 2630: Negativprobe «manipulierte Signatur» (früher von Hand auf module-demo) mit dem neuesten
   # Lader aus plaintext-root-v2 master (javac); Wegwerf-Schlüssel, ohne Secret.
   signatur-negativprobe:
-    image: eclipse-temurin:21.0.13_9-jdk-alpine
+    image: eclipse-temurin:25.0.5_8-jdk-alpine
     commands:
       - apk add --no-cache bash git openssl >/dev/null
       - . ./.woodpecker/waechter.sh
