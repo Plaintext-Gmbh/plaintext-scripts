@@ -94,7 +94,8 @@ ensure_podman_running() {
 # ausgefallen ist. Im CI-Runner loest er immer auf, weil `extra_hosts` ihn in /etc/hosts
 # schreibt; dort ist die Bedingung also eine Konstante. Faellt `getent` ganz aus (musl-Images
 # kennen es nicht), gilt das Literal — der Zweig faellt in die sichere Richtung.
-if [ "$(hostname)" = "plaintext-zorin" ]; then
+# zorin01: 192.168.1.224 kollidiert dort mit dem lokalen Netz, der NAS ist nur ueber Twingate erreichbar (Karte 2689).
+if [ "$(hostname)" = "plaintext-zorin" ] || [ "$(hostname)" = "zorin01" ]; then
     NAS_HOST="192.100.0.1"
 elif getent hosts nas.plaintext.ch >/dev/null 2>&1; then
     NAS_HOST="nas.plaintext.ch"
