@@ -205,6 +205,30 @@ schnittmenge_melden() {
     return $gefunden
 }
 
+# ── Umzug statt Kollision (Karte 2621) ────────────────────────────────────────
+# Argumente: eigen.tsv, fremd.tsv ("nummer<TAB>pfad") und je eine Datei "pfad<TAB>blob-sha" beider
+# Repos. Rueckgabe 0 nur, wenn JEDE gemeinsame Nummer genau eine Datei je Repo hat und beide
+# denselben Dateinamen UND denselben Inhalt (Git-Blob) tragen: dieselbe Migration, aus einem Repo
+# ins andere umgezogen (z.B. ein aus root herausgeloestes Modul, solange root sie noch hat). Das
+# ist keine neue Kollision; landen beide doch in einem Klassenpfad, bricht Flyway den Start laut ab
+# ("more than one migration with version"), und der Lader laesst ein Modul mit Klassen der Huelle
+# aus. Gleiche Nummer mit anderem Namen oder anderem Inhalt bleibt rot.
+nur_umzuege() {
+    local eigen="$1" fremd="$2" eigen_blobs="$3" fremd_blobs="$4" nummer ep fp es fs
+    while IFS= read -r nummer; do
+        [ -n "$nummer" ] || continue
+        [ "$(awk -F'\t' -v v="$nummer" '$1 == v' "$eigen" | grep -c .)" -eq 1 ] || return 1
+        [ "$(awk -F'\t' -v v="$nummer" '$1 == v' "$fremd" | grep -c .)" -eq 1 ] || return 1
+        ep="$(awk -F'\t' -v v="$nummer" '$1 == v { print $2 }' "$eigen")"
+        fp="$(awk -F'\t' -v v="$nummer" '$1 == v { print $2 }' "$fremd")"
+        [ "$(basename -- "$ep")" = "$(basename -- "$fp")" ] || return 1
+        es="$(awk -F'\t' -v p="$ep" '$1 == p { print $2 }' "$eigen_blobs")"
+        fs="$(awk -F'\t' -v p="$fp" '$1 == p { print $2 }' "$fremd_blobs")"
+        [ -n "$es" ] && [ "$es" = "$fs" ] || return 1
+    done < <(comm -12 <(cut -f1 "$eigen" | sort -u) <(cut -f1 "$fremd" | sort -u))
+    return 0
+}
+
 # ── gh mit Wiederholung ───────────────────────────────────────────────────────
 # Drei Versuche, weil ein einzelner Netzhaenger sonst einen ganzen CI-Lauf rot faerbt. Mehr als
 # drei nicht: eine kaputte Berechtigung wird durch Warten nicht besser, und ein Lint, der zwei
@@ -244,6 +268,10 @@ fremde_pfade() {
     if [ "$(printf '%s' "$json" | jq -r '.tree | length')" -eq 0 ]; then
         echo "::error::Die Dateiliste von '${repo}' kam LEER zurueck. Das ist kein gelesener Stand — rot statt '0 Migrationen'." >&2
         return 1
+    fi
+    # Karte 2621: Pfad und Blob-sha fuer nur_umzuege, nur wenn der Aufrufer FREMD_BLOBS setzt.
+    if [ -n "${FREMD_BLOBS:-}" ]; then
+        printf '%s' "$json" | jq -r '.tree[] | select(.type == "blob") | .path + "\t" + .sha' > "$FREMD_BLOBS"
     fi
     printf '%s' "$json" | jq -r '.tree[].path' | grep -E "$MUSTER" | sort
     return 0
@@ -419,7 +447,22 @@ selbsttest() {
         return 1
     fi
 
-    echo "Selbsttest bestanden: eine kuenstliche Dublette ueber Repo-Grenzen wird mit BEIDEN Fundorten rot; saubere Staende (U…, R__, Datei ausserhalb db/migration) bleiben gruen; eine repo-INTERNE Dublette wird hier nicht mitgemeldet; Registry-Auszug und NULL-Ausnahme fuer Modul-Repos stimmen."
+    # ── Richtung 5 (Karte 2621): Umzug gleicher Datei ist keine Kollision, anderer Inhalt schon ──
+    printf '%s\n' 'plaintext-admin-webhooks/src/main/resources/db/migration/V1784718156__create_webhook_tables.sql' \
+        | nummern_aus_pfaden > "$t/r5.tsv"
+    printf '%s\n' 'plaintext-modul-webhooks/src/main/resources/db/migration/V1784718156__create_webhook_tables.sql' \
+        | nummern_aus_pfaden > "$t/m5.tsv"
+    printf '%s\t%s\n' 'plaintext-admin-webhooks/src/main/resources/db/migration/V1784718156__create_webhook_tables.sql' 'abc1' > "$t/r5.blobs"
+    printf '%s\t%s\n' 'plaintext-modul-webhooks/src/main/resources/db/migration/V1784718156__create_webhook_tables.sql' 'abc1' > "$t/m5.blobs"
+    printf '%s\t%s\n' 'plaintext-modul-webhooks/src/main/resources/db/migration/V1784718156__create_webhook_tables.sql' 'def2' > "$t/m5b.blobs"
+    if ! nur_umzuege "$t/r5.tsv" "$t/m5.tsv" "$t/r5.blobs" "$t/m5.blobs" \
+       || nur_umzuege "$t/r5.tsv" "$t/m5.tsv" "$t/r5.blobs" "$t/m5b.blobs" \
+       || nur_umzuege "$t/app.tsv" "$t/root.tsv" "$t/r5.blobs" "$t/m5.blobs"; then
+        echo "::error::Selbsttest fehlgeschlagen — nur_umzuege erkennt den Umzug gleicher Datei nicht oder laesst anderen Inhalt bzw. anderen Namen durch."
+        return 1
+    fi
+
+    echo "Selbsttest bestanden: eine kuenstliche Dublette ueber Repo-Grenzen wird mit BEIDEN Fundorten rot; saubere Staende (U…, R__, Datei ausserhalb db/migration) bleiben gruen; eine repo-INTERNE Dublette wird hier nicht mitgemeldet; Registry-Auszug und NULL-Ausnahme fuer Modul-Repos stimmen; Umzug gleicher Datei ist Hinweis, anderer Inhalt oder Name bleibt rot."
     return 0
 }
 
@@ -472,6 +515,7 @@ if ! git -C "$WURZEL" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
     exit 1
 fi
 git -C "$WURZEL" ls-files | grep -E "$MUSTER" | sort | nummern_aus_pfaden > "$ARBEIT/eigen.tsv"
+git -C "$WURZEL" ls-files -s | awk '{ split($0, s, "\t"); split(s[1], f, " "); print s[2] "\t" f[2] }' > "$ARBEIT/eigen.blobs"
 EIGEN_ANZAHL="$(grep -c . "$ARBEIT/eigen.tsv" || true)"
 echo "Eigenes Repo ${EIGENES}: $EIGEN_ANZAHL Flyway-Migrationen im ausgecheckten Stand."
 
@@ -496,7 +540,7 @@ FEHLER=0
 for REPO in $FAMILIE; do
     [ "$REPO" = "$EIGENES" ] && continue
 
-    if ! fremde_pfade "$REPO" > "$ARBEIT/fremd.pfade"; then
+    if ! FREMD_BLOBS="$ARBEIT/fremd.blobs" fremde_pfade "$REPO" > "$ARBEIT/fremd.pfade"; then
         FEHLER=1
         continue
     fi
@@ -520,7 +564,10 @@ for REPO in $FAMILIE; do
 
     nummern_aus_pfaden < "$ARBEIT/fremd.pfade" > "$ARBEIT/fremd.tsv"
     BEFUND="$(schnittmenge_melden "$ARBEIT/eigen.tsv" "$ARBEIT/fremd.tsv" "$EIGENES" "$REPO")"
-    if [ $? -ne 0 ]; then
+    if [ $? -ne 0 ] && nur_umzuege "$ARBEIT/eigen.tsv" "$ARBEIT/fremd.tsv" "$ARBEIT/eigen.blobs" "$ARBEIT/fremd.blobs"; then
+        echo "  ${REPO}: gemeinsame Nummern sind UMZUEGE (gleicher Dateiname, gleicher Inhalt) — Hinweis, nicht rot (Karte 2621):"
+        printf '%s\n' "$BEFUND"
+    elif [ -n "$BEFUND" ]; then
         echo "Dieselbe Flyway-Versionsnummer in ${EIGENES} und in ${REPO} (master):"
         printf '%s\n' "$BEFUND"
         FEHLER=1
