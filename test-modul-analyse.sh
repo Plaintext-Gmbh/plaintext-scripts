@@ -30,6 +30,7 @@ lauf() { (cd "$ARBEIT/projekt" && PATH="$ARBEIT/bin:$PATH" MVN_LOG="$ARBEIT/mvn.
 grep -q 'herkunft=neu' "$ARBEIT/mvn.log" && ok "frischester Bestand ohne Lock gewählt" || fail "falscher Bestand: $(grep herkunft "$ARBEIT/mvn.log")"
 grep -q -- '-DautoUpdate=false' "$ARBEIT/mvn.log" && ok "ohne NVD-Update" || fail "autoUpdate fehlt"
 grep -q 'sonar:sonar.*-Dsonar.projectName=plaintext-modul-test' "$ARBEIT/mvn.log" && ok "Sonar mit Projektname" || fail "Sonar-Aufruf fehlt"
+grep -q 'sonar:sonar' "$ARBEIT/mvn.log" && grep -q -- '-Dmaven.test.failure.ignore=true' "$ARBEIT/mvn.log" && ok "Testfehler brechen Sonar nicht ab" || fail "test.failure.ignore fehlt"
 grep -q 'geheim-123' "$ARBEIT/mvn.log" && fail "Token auf der Kommandozeile" || ok "Token nicht auf der Kommandozeile"
 
 KEIN_REPORT=1 lauf && fail "fehlender Report blieb grün" || ok "fehlender Report endet rot"
