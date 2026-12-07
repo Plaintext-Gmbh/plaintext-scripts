@@ -43,6 +43,10 @@ if [ -n "${OWASP_DATA_DIR:-}" ]; then
   mkdir -p "$OWASP_DATA_DIR"
   EXTRA_ARGS+=("-DdataDirectory=${OWASP_DATA_DIR}")
 fi
+# OWASP_AUTO_UPDATE=false: mit einer Kopie des Bestands arbeiten, ohne NVD-Update (Modul-Analyse, Karte 2808).
+if [ -n "${OWASP_AUTO_UPDATE:-}" ]; then
+  EXTRA_ARGS+=("-DautoUpdate=${OWASP_AUTO_UPDATE}")
+fi
 # Suppression-Dateien nur mitgeben, wenn gesetzt (leerer Wert wuerde DC stoeren).
 # suppressionFileS (Plural, Karte 420): nimmt eine kommagetrennte Liste. Der Singular
 # haette nur die ERSTE Datei gelesen und die zweite still ignoriert -- der Build waere
