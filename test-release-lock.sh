@@ -465,6 +465,35 @@ deploy_lock_acquire prod-test > "$TESTDIR/fall-j2.log" 2>&1; J2_RC=$?
 pruefe "und der naechste Lauf uebernimmt von selbst" "0" "$J2_RC"
 deploy_lock_release prod-test >/dev/null 2>&1
 
+echo "== Fall J4: nach der Freigabe haelt kein Lebenszeichen die Ausgabe offen =="
+# Karte 2781: neustart-dienst fuehrt "bg-deploy | tee" aus. Das sleep des Lebenszeichens erbte
+# stdout, tee wartete nach dem Ende von bg-deploy bis zum naechsten Lebenszeichen (gemessen 55 s,
+# Slot 413 so lange gehalten). Mit Abstand 5 s muss die Pipe trotzdem sofort zu sein.
+rm -rf "$LOCK_H"
+J4_SKRIPT="$TESTDIR/j4.sh"
+{
+    echo 'set -u'
+    echo "DEPLOY_PATH='$DEPLOY_PATH'"
+    echo "DEPLOY_SERVER=attrappe; GREEN=''; RED=''; YELLOW=''; NC=''"
+    echo "DEPLOY_LOCK_HEARTBEAT=5; DEPLOY_LOCK_STALE_HEARTBEAT=15; DEPLOY_LOCK_STALE=3600"
+    echo "DEPLOY_LOCK_WAIT=5; DEPLOY_LOCK_INTERVALL=1"
+    echo "DEPLOY_LOCK_HELD=''; DEPLOY_LOCK_HEARTBEAT_PIDS=''; DEPLOY_LOCK_TOKEN='j4-'\$\$"
+    echo 'ssh() { shift; bash -c "$*"; }'
+    hole deploy_lock_pfad
+    hole deploy_lock_heartbeat_start
+    hole deploy_lock_acquire
+    hole deploy_lock_heartbeat_alter
+    hole deploy_lock_heartbeat_stop
+    hole deploy_lock_release
+    echo 'deploy_lock_acquire prod-test; deploy_lock_release prod-test'
+} > "$J4_SKRIPT"
+J4_START=$(date +%s)
+bash "$J4_SKRIPT" 2>&1 | cat > "$TESTDIR/fall-j4.log"
+J4_DAUER=$(( $(date +%s) - J4_START ))
+pruefe "die Pipe ist nach der Freigabe sofort zu (unter 3 s)" "ja" \
+       "$([ "$J4_DAUER" -lt 3 ] && echo ja || echo "nein (${J4_DAUER} s)")"
+pruefe "und der Lock ist weg" "nein" "$([ -d "$LOCK_H" ] && echo ja || echo nein)"
+
 echo "== Fall J3: Lebenszeichen aus DERSELBEN Sekunde bricht nichts ab ========="
 # `expr` liefert bei Ergebnis 0 den Rueckgabewert 1. build.sh laeuft mit `set -e` — ohne
 # Absicherung wuerde ein Lock, dessen Lebenszeichen aus derselben Sekunde stammt, den ganzen

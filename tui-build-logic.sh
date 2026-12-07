@@ -445,7 +445,7 @@ deploy_lock_heartbeat_start() {
             kill -0 "$ELTERN" 2>/dev/null || exit 0
             ssh ${DEPLOY_SERVER} "date +%s > '${LOCK}/heartbeat'" >/dev/null 2>&1 || true
         done
-    ) &
+    ) >/dev/null 2>&1 &   # Karte 2781: sonst erbt das sleep stdout; ein "lauf | tee" wartete nach dem Ende bis zu 60 s
     DEPLOY_LOCK_HEARTBEAT_PIDS="${DEPLOY_LOCK_HEARTBEAT_PIDS} ${ENV_NAME}:$!"
 }
 
