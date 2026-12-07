@@ -22,20 +22,23 @@ docker() {
         ok)     printf '\x1f\x8b\x08\x00'; head -c 5000 /dev/zero | tr '\0' 'x' ;;  # >1024 Byte
         fehlt)  echo "Error response from daemon: No such container" >&2; return 1 ;;
         leer)   return 0 ;;                                                          # rc=0, nichts
+        restore) case " $* " in *" -i "*) cat > "$TESTDIR/eingelesen" ;; esac ;;    # Karte 2784: psql-Eingabe mitschneiden
     esac
 }
 export -f ssh docker 2>/dev/null
 
 # die zu testende Funktion aus der echten Datei holen
 eval "$(sed -n '/^backup_prod_db() {/,/^}/p' "$1")"
+eval "$(sed -n '/^restore_prod_db() {/,/^}/p' "$1")"
+FEHLER=0
 
 lauf() {
     local name=$1 modus=$2 erwartet_rc=$3
     export DOCKER_MODUS=$modus
     ( backup_prod_db ) >/dev/null 2>&1; local rc=$?   # Subshell wie das fruehere $(...): die Funktion darf den Test nicht veraendern
-    local n; n=$(ls -1 "$DEPLOY_PATH"/backups/backup-*.sql.gz 2>/dev/null | wc -l)
+    local n; n=$(ls -1 "$DEPLOY_PATH"/backups/backup-*.sql.* 2>/dev/null | wc -l)
     local urteil="FEHLER"
-    [ "$rc" = "$erwartet_rc" ] && urteil="ok"
+    if [ "$rc" = "$erwartet_rc" ]; then urteil="ok"; else FEHLER=1; fi
     printf "  %-34s rc=%s (erwartet %s) -> %-6s Dateien im Ordner: %s\n" "$name" "$rc" "$erwartet_rc" "$urteil" "$n"
 }
 
@@ -53,10 +56,23 @@ for i in $(seq 9 -1 1); do
     head -c 2000 /dev/zero | tr '\0' 'x' > "$f"
     touch -d "-$i hours" "$f"
 done
-echo "  vorher im Ordner: $(ls -1 "$DEPLOY_PATH"/backups/backup-*.sql.gz | wc -l)"
+echo "  vorher im Ordner: $(ls -1 "$DEPLOY_PATH"/backups/backup-*.sql.* | wc -l) (alte .gz)"
 export DOCKER_MODUS=ok; backup_prod_db >/dev/null 2>&1
-n=$(ls -1 "$DEPLOY_PATH"/backups/backup-*.sql.gz | wc -l)
-echo "  nachher im Ordner: $n (erwartet 5)"
+n=$(ls -1 "$DEPLOY_PATH"/backups/backup-*.sql.* | wc -l)
+z=$(ls -1 "$DEPLOY_PATH"/backups/backup-*.sql.zst | wc -l)
+echo "  nachher im Ordner: $n (erwartet 5), davon .zst: $z (erwartet 1)"
+[ "$n" = 5 ] && [ "$z" = 1 ] || FEHLER=1
 echo "  verbliebene (juengste zuerst):"
-ls -1t "$DEPLOY_PATH"/backups/backup-*.sql.gz | sed 's|.*/|    |'
+ls -1t "$DEPLOY_PATH"/backups/backup-*.sql.* | sed 's|.*/|    |'
+echo "=== Fall E: Restore entpackt nach Endung (Karte 2784) ==="
+export TESTDIR DOCKER_MODUS=restore
+for endung in zst gz; do
+    f="$TESTDIR/probe.sql.$endung"; rm -f "$TESTDIR/eingelesen"
+    if [ "$endung" = zst ]; then echo "SELECT 2784;" | zstd -q > "$f"; else echo "SELECT 2784;" | gzip > "$f"; fi
+    restore_prod_db "$f" >/dev/null 2>&1; rc=$?
+    inhalt=$(cat "$TESTDIR/eingelesen" 2>/dev/null)
+    if [ "$rc" = 0 ] && [ "$inhalt" = "SELECT 2784;" ]; then urteil=ok; else urteil=FEHLER; FEHLER=1; fi
+    printf "  %-34s rc=%s -> %s\n" ".sql.$endung" "$rc" "$urteil"
+done
 rm -rf "$TESTDIR"
+[ "$FEHLER" = 0 ] && echo "ALLE FAELLE OK" || { echo "FEHLER"; exit 1; }
