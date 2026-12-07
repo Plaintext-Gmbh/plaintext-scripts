@@ -1128,17 +1128,14 @@ case "$P" in /nosec/testkonto/anmelden\?t=*) ;; *) echo "Einmal-Link: unerwartet
 wget -q -O /dev/null --save-cookies "$T/c" --keep-session-cookies --max-redirect=0 "$B$P" 2>/dev/null
 # Das Sitzungs-Cookie ist "secure", wget spricht hier http: darum als Header mitgeben.
 printf 'header = Cookie: %s\n' "$(awk -F'\t' 'NF>=7 {printf "%s%s=%s", s, $6, $7; s="; "}' "$T/c")" > "$T/rc"
-# seite PFAD [AUSGABE]: eigene Ausgabedatei je Seite, damit parallele Abrufe sich nicht ueberschreiben.
-seite() { o="${2:-$T/s}"; WGETRC="$T/rc" wget -q -O "$o" --max-redirect=0 "$B/$1" 2>/dev/null \
-    && ! grep -qiE 'Internal Server Error|An Error Occurred|ViewExpiredException|jakarta\.faces\.FacesException' "$o"; }
+seite() { WGETRC="$T/rc" wget -q -O "$T/s" --max-redirect=0 "$B/$1" 2>/dev/null \
+    && ! grep -qiE 'Internal Server Error|An Error Occurred|ViewExpiredException|jakarta\.faces\.FacesException' "$T/s"; }
 seite index.html || { echo "Anmeldung: index.html nicht 200"; exit 1; }
 grep -oE 'href="[^"#?/][^"#?]*\.x?html"' "$T/s" | sed 's/^href="//;s/"$//' | sort -u > "$T/links"
-# Karte 2784: je 6 Seiten gleichzeitig (NAS hat 6 Kerne); 2779 nacheinander: 65 Seiten in 40 s.
-N=0
-while read -r p; do N=$((N+1)); { seite "$p" "$T/s.$N" || echo "rot: $p" > "$T/rot.$N"; } &
-    [ $((N % 6)) -eq 0 ] && wait; done < "$T/links"
-wait
-ROT=$(ls "$T"/rot.* 2>/dev/null | wc -l); cat "$T"/rot.* 2>/dev/null
+# Karte 2784: bewusst nacheinander. 6 parallel brachte am kalten Slot nichts (app 18/41/73 s gegen
+# vorher Median 37 s, 11 Laeufe): die Dauer haengt an der NAS-Last, nicht an der Reihenfolge.
+N=0; ROT=0
+while read -r p; do N=$((N+1)); seite "$p" || { ROT=$((ROT+1)); echo "rot: $p"; }; done < "$T/links"
 echo "angemeldet, Menueseiten $N, rot $ROT"
 [ "$N" -gt 0 ] && [ "$ROT" -eq 0 ]
 EOS
