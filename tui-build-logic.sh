@@ -308,7 +308,7 @@ stage_jar_to_nas() {
 backup_prod_db() {
     local REMOTE_BACKUP_DIR="${DEPLOY_PATH}/backups"
     local BACKUP_NAME
-    BACKUP_NAME="backup-$(date +%y-%m-%d_%H-%M).sql.gz"
+    BACKUP_NAME="backup-$(date +%y-%m-%d_%H-%M).sql.zst"
     local REMOTE_BACKUP_PATH="${REMOTE_BACKUP_DIR}/${BACKUP_NAME}"
     local _DB_CONTAINER="${DB_CONTAINER_PREFIX:-${IMAGE_NAME}}-db-prod"
     local _DB_NAME="${DB_NAME:-${IMAGE_NAME}}"
@@ -331,8 +331,11 @@ backup_prod_db() {
     # kaum groesser) und --lock-wait-timeout: haengt ein ALTER TABLE eines anderen Laufs, bricht
     # der Dump nach 30 s sauber ab statt beide zu blockieren.
     # Am lebenden System belegt: falscher Container -> alt rc=0/20 Byte, neu rc=1/0 Byte.
+    # Karte 2784: zstd:1 statt gzip -Z1. gzip laeuft auf einem Kern und war der Engpass
+    # (app 07.12.2026, gleiche Messreihe: gzip 192 s/1,98 GB, zstd 63 s/1,64 GB, ohne 61 s/4,35 GB).
+    # pg_dump >= 16 noetig (alle PROD-DBs: 18.7); restore_prod_db entpackt nach Endung.
     ssh ${DEPLOY_SERVER} "mkdir -p '${REMOTE_BACKUP_DIR}' && \
-        sudo docker exec ${_DB_CONTAINER} pg_dump -U plaintext -Z ${BACKUP_GZIP_LEVEL:-1} --lock-wait-timeout=${BACKUP_LOCK_WAIT:-30s} ${_DB_NAME} > '${REMOTE_BACKUP_PATH}'"
+        sudo docker exec ${_DB_CONTAINER} pg_dump -U plaintext -Z zstd:1 --lock-wait-timeout=${BACKUP_LOCK_WAIT:-30s} ${_DB_NAME} > '${REMOTE_BACKUP_PATH}'"
     local _RC=$?
 
     if [ ${_RC} -ne 0 ]; then
@@ -355,7 +358,8 @@ backup_prod_db() {
     # Karte 955: Aufbewahrung. Die BACKUP_KEEP_*-Regeln des Sicherungs-Containers
     # (prodrigestivill/postgres-backup-local) gelten NUR fuer dessen eigenen scheduled/-Baum --
     # hier raeumt sonst niemand auf.
-    ssh ${DEPLOY_SERVER} "ls -1t '${REMOTE_BACKUP_DIR}'/backup-*.sql.gz 2>/dev/null | tail -n +$((_KEEP + 1)) | xargs -r rm -f" >/dev/null 2>&1
+    # Karte 2784: beide Endungen zaehlen, damit die alten .gz im Uebergang mit aufgeraeumt werden.
+    ssh ${DEPLOY_SERVER} "ls -1t '${REMOTE_BACKUP_DIR}'/backup-*.sql.gz '${REMOTE_BACKUP_DIR}'/backup-*.sql.zst 2>/dev/null | tail -n +$((_KEEP + 1)) | xargs -r rm -f" >/dev/null 2>&1
 
     echo -e "${GREEN}✓ Database backup created: ${BACKUP_NAME} (${_SIZE} bytes)${NC}" >&2
     echo "${REMOTE_BACKUP_PATH}"
@@ -379,9 +383,12 @@ restore_prod_db() {
     echo -e "${BLUE}Restoring database from backup...${NC}"
     local _DB_CONTAINER="${DB_CONTAINER_PREFIX:-${IMAGE_NAME}}-db-prod"
     local _DB_NAME="${DB_NAME:-${IMAGE_NAME}}"
+    # Karte 2784: neue Sicherungen sind zstd (.sql.zst), aeltere gzip (.sql.gz).
+    local _ENTPACKEN="gunzip -c"
+    case "${BACKUP_PATH}" in *.zst) _ENTPACKEN="zstd -dc" ;; esac
     ssh ${DEPLOY_SERVER} "sudo docker exec ${_DB_CONTAINER} psql -U plaintext -d postgres -c 'DROP DATABASE IF EXISTS ${_DB_NAME};' && \
         sudo docker exec ${_DB_CONTAINER} psql -U plaintext -d postgres -c 'CREATE DATABASE ${_DB_NAME} OWNER plaintext;' && \
-        gunzip -c '${BACKUP_PATH}' | sudo docker exec -i ${_DB_CONTAINER} psql -U plaintext ${_DB_NAME}"
+        ${_ENTPACKEN} '${BACKUP_PATH}' | sudo docker exec -i ${_DB_CONTAINER} psql -U plaintext ${_DB_NAME}"
 
     if [ $? -eq 0 ]; then
         echo -e "${GREEN}✓ Database restored from backup${NC}"
@@ -1121,12 +1128,17 @@ case "$P" in /nosec/testkonto/anmelden\?t=*) ;; *) echo "Einmal-Link: unerwartet
 wget -q -O /dev/null --save-cookies "$T/c" --keep-session-cookies --max-redirect=0 "$B$P" 2>/dev/null
 # Das Sitzungs-Cookie ist "secure", wget spricht hier http: darum als Header mitgeben.
 printf 'header = Cookie: %s\n' "$(awk -F'\t' 'NF>=7 {printf "%s%s=%s", s, $6, $7; s="; "}' "$T/c")" > "$T/rc"
-seite() { WGETRC="$T/rc" wget -q -O "$T/s" --max-redirect=0 "$B/$1" 2>/dev/null \
-    && ! grep -qiE 'Internal Server Error|An Error Occurred|ViewExpiredException|jakarta\.faces\.FacesException' "$T/s"; }
+# seite PFAD [AUSGABE]: eigene Ausgabedatei je Seite, damit parallele Abrufe sich nicht ueberschreiben.
+seite() { o="${2:-$T/s}"; WGETRC="$T/rc" wget -q -O "$o" --max-redirect=0 "$B/$1" 2>/dev/null \
+    && ! grep -qiE 'Internal Server Error|An Error Occurred|ViewExpiredException|jakarta\.faces\.FacesException' "$o"; }
 seite index.html || { echo "Anmeldung: index.html nicht 200"; exit 1; }
 grep -oE 'href="[^"#?/][^"#?]*\.x?html"' "$T/s" | sed 's/^href="//;s/"$//' | sort -u > "$T/links"
-N=0; ROT=0
-while read -r p; do N=$((N+1)); seite "$p" || { ROT=$((ROT+1)); echo "rot: $p"; }; done < "$T/links"
+# Karte 2784: je 6 Seiten gleichzeitig (NAS hat 6 Kerne); 2779 nacheinander: 65 Seiten in 40 s.
+N=0
+while read -r p; do N=$((N+1)); { seite "$p" "$T/s.$N" || echo "rot: $p" > "$T/rot.$N"; } &
+    [ $((N % 6)) -eq 0 ] && wait; done < "$T/links"
+wait
+ROT=$(ls "$T"/rot.* 2>/dev/null | wc -l); cat "$T"/rot.* 2>/dev/null
 echo "angemeldet, Menueseiten $N, rot $ROT"
 [ "$N" -gt 0 ] && [ "$ROT" -eq 0 ]
 EOS
