@@ -29,7 +29,9 @@ BESTAND="${ODC_BESTAND:-/root/.cache/owasp-dc-data}"
 
 echo "== 1. SonarQube für $REPO =="
 # Bau mit Tests, damit JaCoCo (root-Parent) Abdeckung liefert; scm.provider=git für «new code».
-mvn -B -Dmaven.build.cache.enabled=false clean verify sonar:sonar \
+# Testfehler brechen die Analyse nicht ab: grüne Tests prüft der PR-Bau (amd64); auf dem Mac (arm64)
+# fehlen z.B. embedded-Postgres-Binaries (mailbox, 07.12.2026).
+mvn -B -Dmaven.build.cache.enabled=false -Dmaven.test.failure.ignore=true clean verify sonar:sonar \
   -Dsonar.projectName="$REPO" -Dsonar.scm.provider=git
 
 echo "== 2. OWASP-CVE für $REPO =="
