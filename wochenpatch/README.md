@@ -70,7 +70,7 @@ veroeffentlichten Version, sobald deren Release fertig ist. Einfach denselben La
 
 - **Vorprüfung vor root:** Bevor root angefasst wird, liest der Job in allen Repos die offenen PRs.
   Ist irgendwo ein fremder PR offen (weder `renovate/`, noch `wochenpatch/`, noch
-  `chore/root-autobump`) oder ist die Deploy-Lage nicht prüfbar, endet `ausrollen` sofort, ohne
+  `chore/root-autobump`, kein Draft — Karte 2762) oder ist die Deploy-Lage nicht prüfbar, endet `ausrollen` sofort, ohne
   etwas zu verändern, und nennt Repo und PR-Nummern. Am 04.10.2026 war root schon released, als app
   an fremden PRs scheiterte. `trocken` und `pr` schreiben den Befund nur in den Bericht.
 - **Auto-Bump-PRs** (`chore/root-autobump`) setzen dieselbe Root-Version wie der Wochenpatch und

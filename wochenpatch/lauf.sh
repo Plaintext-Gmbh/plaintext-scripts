@@ -72,19 +72,20 @@ klone() {   # $1 = repo
     echo "$ziel"
 }
 
-offene_prs() {   # $1 repo -> je offenem PR eine Zeile "<nr> <zweig>"; Rueckgabe != 0, wenn gh scheitert
-    gh pr list -R "$WP_ORG/$1" --state open --limit 100 --json number,headRefName \
-        --jq '.[] | "\(.number) \(.headRefName)"'
+offene_prs() {   # $1 repo -> je offenem PR eine Zeile "<nr> <zweig> <isDraft>"; Rueckgabe != 0, wenn gh scheitert
+    gh pr list -R "$WP_ORG/$1" --state open --limit 100 --json number,headRefName,isDraft \
+        --jq '.[] | "\(.number) \(.headRefName) \(.isDraft)"'
 }
 
 # Fremd ist ein offener PR, der weder von Renovate noch von einem Wochenpatch noch vom Auto-Bump
 # stammt. Auto-Bump-PRs (chore/root-autobump) setzen dieselbe Root-Version wie dieser Lauf und
 # werden geschlossen statt den Lauf anzuhalten (Entscheid Daniel 04.10.2026, Karte 1419).
+# Draft-PRs zaehlen nicht als fremd (Entscheid Daniel 07.12.2026, Karte 2762).
 fremde_pr_liste() {   # $1 repo -> je fremdem PR "#<nr> <zweig>"
-    local alle nr zweig
+    local alle nr zweig draft
     alle="$(offene_prs "$1")" || return 1
-    while read -r nr zweig; do
-        [ -n "$nr" ] || continue
+    while read -r nr zweig draft; do
+        [ -n "$nr" ] && [ "$draft" != true ] || continue
         case "$zweig" in renovate/*|wochenpatch/*|chore/root-autobump*) ;; *) echo "#$nr $zweig" ;; esac
     done <<<"$alle"
 }
@@ -100,7 +101,7 @@ pruefe_fremde() {   # $1 repo  $2 Zusatz fuer die Meldung
 autobumps_schliessen() {   # $1 repo — im Modus ausrollen schliessen, sonst nur berichten
     local alle nr zweig
     alle="$(offene_prs "$1")" || die "$1: offene PRs nicht lesbar (gh)"
-    while read -r nr zweig; do
+    while read -r nr zweig _; do
         case "$zweig" in chore/root-autobump*) ;; *) continue ;; esac
         if [ "$MODUS" = ausrollen ]; then
             gh pr close "$nr" -R "$WP_ORG/$1" --comment "Überholt durch den Wochenpatch $WP_DATUM: er setzt dieselbe plaintext-root-Version (Karte 1419)." >&2 \
