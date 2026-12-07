@@ -140,7 +140,7 @@ cat > "$ARBEIT/bin/gh" <<'MOCK'
 echo "gh $*" >> "$GH_LOG"
 repo=""; vor=""; for a in "$@"; do [ "$vor" = -R ] && repo="${a#*/}"; vor="$a"; done
 case "$1 $2" in
-  # offene PRs je Repo aus $MOCK_PRS/<repo>, Zeilen "<nr> <zweig>" (wie lauf.sh sie per --jq liest)
+  # offene PRs je Repo aus $MOCK_PRS/<repo>, Zeilen "<nr> <zweig> [true=Draft]" (wie lauf.sh sie per --jq liest)
   "pr list") [ "${MOCK_GH_FEHLER:-0}" = 1 ] && exit 1
              if [ -n "${MOCK_PRS:-}" ] && [ -f "$MOCK_PRS/$repo" ]; then cat "$MOCK_PRS/$repo"; fi ;;
   "pr create") echo "https://github.com/x/y/pull/7" ;;
@@ -294,7 +294,7 @@ lauf3 v-gh ausrollen MOCK_GH_FEHLER=1 && fail "vorpruefung: gh-Fehler durchgelas
 
 # 9d. Gegenprobe: nur Auto-Bump und Renovate offen -> Vorpruefung gruen, Auto-Bump geschlossen, root wird
 #     gemergt. Danach endet der Lauf, weil die Attrappe keinen Release-Commit erzeugt — ab root liegt alles.
-: > "$PRS/plaintext-app"
+echo "1229 feature/2162-deck true" > "$PRS/plaintext-app"   # Draft blockiert nicht (Karte 2762)
 lauf3 v-frei ausrollen && fail "gegenprobe: Lauf ohne Release-Commit gruen" || true
 B="$ARBEIT/bericht-v-frei.txt"
 grep -q 'Vorpruefung: keine fremden PRs offen' "$B" && ok "gegenprobe: Vorpruefung gruen" || fail "gegenprobe: Vorpruefung $(grep -m1 Vorpruefung "$B")"
