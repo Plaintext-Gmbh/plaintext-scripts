@@ -50,6 +50,11 @@ jobs:
         if: steps.motor.outputs.zustaendig == 'true'
         run: JAVA_HOME="$JAVA_HOME_21_X64" ./test-signatur-negativprobe.sh
 
+      # Karte 2808: zentrale Sonar-/OWASP-Analyse der Modul-Repos (Bestandswahl, Report-Pflicht).
+      - name: test-modul-analyse
+        if: steps.motor.outputs.zustaendig == 'true'
+        run: ./test-modul-analyse.sh
+
       # Karte 1639: sonst laeuft der Selbsttest erst im PR von app/guild/... — nach dem Merge hier.
       - name: flyway-fremdrepo-lint --selbsttest
         if: steps.motor.outputs.zustaendig == 'true'
