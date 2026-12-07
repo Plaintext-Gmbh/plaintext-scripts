@@ -173,6 +173,9 @@ pruefe "M2: deploy_to_prod haelt den NAS-Deploy-Lock" "ja" \
     "$(koerper deploy_to_prod | grep_q 'deploy_lock_acquire "prod"' && koerper deploy_to_prod | grep_q 'deploy_lock_release "prod"' && echo ja || echo nein)"
 pruefe "M2: Staging-Kopie unter Lock" "ja" \
     "$(koerper stage_jar_to_nas | grep_q 'deploy_lock_acquire "staging"' && echo ja || echo nein)"
+# Karte 2828: reine Huelle (NUR_MODULE=true) - Release ohne Exec-Jar, das Staging bleibt aus
+pruefe "2828: NUR_MODULE ueberspringt das Staging vor dem M3-Zweig" "ja" \
+    "$(koerper do_release_bauen_und_veroeffentlichen | grep -n 'NUR_MODULE:-false\|stage_jar_to_nas' | sed -n 1p | grep_q NUR_MODULE && echo ja || echo nein)"
 pruefe "M2: Lock wird nur vom Besitzer geloest" "ja" \
     "$(koerper deploy_lock_release | grep_q 'DEPLOY_LOCK_TOKEN' && echo ja || echo nein)"
 pruefe "M2: nginx-Sicherungskopie je Lauf eindeutig" "ja" \

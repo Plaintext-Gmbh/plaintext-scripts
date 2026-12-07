@@ -2677,7 +2677,11 @@ do_release_bauen_und_veroeffentlichen() {
         fi
     fi
 
-    if [ "${JAR_VOLUME_DEPLOY}" == "true" ]; then
+    if [ "${NUR_MODULE:-false}" == "true" ]; then
+        # Karte 2828: App als reine Huelle (build-conf NUR_MODULE=true) - der Release veroeffentlicht nur Module
+        # (Registry), es gibt kein Exec-Jar und nichts zu stagen; ausgerollt wird die root-Huelle mit bg-deploy.
+        echo -e "${BLUE}NUR_MODULE: kein Exec-Jar, kein Staging, kein Image${NC}"
+    elif [ "${JAR_VOLUME_DEPLOY}" == "true" ]; then
         # M3: kein per-Version-Image — nur das Jar ins NAS-Staging (deploy_blue_green verteilt es)
         echo -e "${BLUE}M3 (Jar im Volume): überspringe docker build/push, stage Jar ${NEW_VERSION}...${NC}"
         if ! stage_jar_to_nas; then
