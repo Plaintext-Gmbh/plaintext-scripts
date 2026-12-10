@@ -53,7 +53,8 @@
 #                                <root> = aktueller Pin + neuere <app> ist ein reiner app-Bump (Karte 1527).
 # Umgebung: POM_FILE (Default pom.xml), ROOT_MAVEN_REPO (Default https://maven.plaintext.ch/releases),
 #           BUMP_IGNORIERE_MODULE (Leerzeichen-getrennt: Module, die absichtlich nie deployt werden
-#           und deshalb nicht auf die Vollstaendigkeit einzahlen; heute keines)
+#           und deshalb nicht auf die Vollstaendigkeit einzahlen; v2-uebergang unter ch/plaintext
+#           wird seit Karte 2750 automatisch ausgenommen)
 # ---------------------------------------------------------------------------
 set -euo pipefail
 
@@ -188,7 +189,13 @@ latest_version() {
 # 2 Parent-POM nicht abrufbar, 3 Parent-POM ohne Module). Ein unvollstaendiges Release ist KEIN
 # Fehler dieses Skripts, sondern ein Zeitfenster — der Aufrufer wartet auf den naechsten Lauf.
 release_fehlend() {
-  reposilite_release_fehlend "$REPO_BASE" "$ROOT_GROUP" plaintext-root-parent "$1" "${BUMP_IGNORIERE_MODULE:-}"
+  local ignorieren="${BUMP_IGNORIERE_MODULE:-}"
+  # Karte 2750: ab root 3.144.0 listet der Parent unter ch/plaintext auch v2-uebergang (Relocation-POMs),
+  # deployt wird es aber nur unter ch/plaintext/v2. Sonst bliebe jedes ch.plaintext-Release "unvollstaendig".
+  if [ "$ROOT_GROUP" = "$GROUP_PATH" ]; then
+    ignorieren="$ignorieren v2-uebergang"
+  fi
+  reposilite_release_fehlend "$REPO_BASE" "$ROOT_GROUP" plaintext-root-parent "$1" "$ignorieren"
 }
 
 # Safety (seit Karte 361, kaputte Deploy-Pfade): die Version muss fuer JEDES Artefakt publiziert
