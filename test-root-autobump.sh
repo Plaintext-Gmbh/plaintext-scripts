@@ -547,6 +547,24 @@ pruefe "V2 apply danach: kein Bump mehr"                   "false" "$(ausgabe bu
 # v1-Consumer-Zustand wiederherstellen (L5-Endstand), damit spaetere Abschnitte ihn so vorfinden.
 consumer_pom 1.720.0 plaintext-root-common plaintext-root-web
 
+echo "== UEBERGANG: v2-uebergang im ch.plaintext-Parent (Karte 2750) ==========="
+# Ab root 3.144.0 steht v2-uebergang in <modules> des ch.plaintext-Parents, liegt aber nur unter
+# ch/plaintext/v2. Ohne die Ausnahme meldete detect fuer jedes 3.x-Release "fehlt: v2-uebergang".
+pom_ablegen plaintext-root-parent 3.152.0 "$(parent_pom 3.152.0 plaintext-root-common v2-uebergang)"
+pom_ablegen plaintext-root-common 3.152.0
+pom2_ablegen v2-uebergang 3.152.0
+metadata 3.152.0 1.720.0 3.152.0
+consumer_pom 1.720.0 plaintext-root-common
+lauf detect
+pruefe "UEBERGANG detect: v2-uebergang ohne ch/plaintext-POM -> vollstaendig=true" "true" "$(ausgabe vollstaendig)"
+pruefe "UEBERGANG detect: bump=true"                         "true"  "$(ausgabe bump)"
+rm "$G/plaintext-root-common/3.152.0/plaintext-root-common-3.152.0.pom"
+lauf detect
+pruefe "UEBERGANG Gegenprobe: echtes fehlendes Modul zaehlt weiter" "false" "$(ausgabe vollstaendig)"
+pom_ablegen plaintext-root-common 3.152.0
+# v1-Consumer-Zustand wiederherstellen (L5-Endstand), damit spaetere Abschnitte ihn so vorfinden.
+consumer_pom 1.720.0 plaintext-root-common plaintext-root-web
+
 echo "== Verdrahtung ============================================================="
 # Karte 1127: das `|| true` im Detect-Schritt war der eigentliche Befund. Es darf nicht
 # zurueckkommen — ein Lauf, der nicht nachsehen konnte, muss rot sein.
