@@ -13,8 +13,6 @@ WP_BERICHT="${WP_BERICHT:-${TMPDIR:-/tmp}/wochenpatch-bericht.txt}"
 # Woher geklont wird. Die Tests zeigen hier auf lokale Repos, der Lauf auf GitHub.
 WP_GIT_BASIS="${WP_GIT_BASIS:-https://github.com/$WP_ORG}"
 WP_WOODPECKER_URL="${WP_WOODPECKER_URL:-https://ci.plaintext.ch}"
-# Diese Repos deployen per Push auf master; vor jedem Merge darf in keinem ein Lauf offen sein.
-WP_DEPLOY_REPOS="${WP_DEPLOY_REPOS:-plaintext-root plaintext-app plaintext-guild plaintext-schuetu plaintext-iot}"
 
 log()     { printf '[wochenpatch %s] %s\n' "$(date +%H:%M:%S)" "$*" >&2; }
 bericht() { printf '%s\n' "$*" >> "$WP_BERICHT"; log "$*"; }
@@ -46,41 +44,33 @@ maven_einrichten() {
     export MAVEN_ARGS="-s $d/settings.xml"
 }
 
-# Steht in einem der Deploy-Repos ein Woodpecker-Lauf auf master noch aus oder laeuft er?
-# Das ist der maschinenlesbare Teil des Deploy-Slots (Karte 413): der Slot selbst liegt im
-# Nextcloud-Deck, an das der Job keinen Zugang hat. Rueckgabe 0 = Ruhe, 1 = es laeuft etwas
-# (Liste auf stderr), 3 = nicht pruefbar (kein Token, API nicht erreichbar).
+# Steht in Repo $1 ein Woodpecker-Lauf auf master noch aus oder laeuft er? Zwei Releases desselben
+# Repos nebeneinander scheitern am Push des Release-Commits; auch der bump-agent merged sonntags.
+# Rueckgabe 0 = Ruhe, 1 = es laeuft etwas (Liste auf stderr), 3 = nicht pruefbar.
 deploy_laeuft_nicht() {
-    [ -n "${WOODPECKER_TOKEN:-}" ] || { log "WOODPECKER_TOKEN fehlt"; return 3; }
-    local repo id json laeuft=0
-    for repo in $WP_DEPLOY_REPOS; do
-        id="$(curl -fsS -m 20 -A curl/8.0 -H "Authorization: Bearer $WOODPECKER_TOKEN" \
-              "$WP_WOODPECKER_URL/api/repos/lookup/$WP_ORG/$repo" 2>/dev/null \
-              | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])' 2>/dev/null)" \
-            || { log "Woodpecker-API: $repo nicht auffindbar"; return 3; }
-        json="$(curl -fsS -m 20 -A curl/8.0 -H "Authorization: Bearer $WOODPECKER_TOKEN" \
-              "$WP_WOODPECKER_URL/api/repos/$id/pipelines?page=1&perPage=10" 2>/dev/null)" \
-            || { log "Woodpecker-API: Laeufe von $repo nicht lesbar"; return 3; }
-        if ! python3 -c '
+    local id
+    id="$(woodpecker_id "$1")" || { log "Woodpecker-API: $1 nicht auffindbar (oder WOODPECKER_TOKEN fehlt)"; return 3; }
+    curl -fsS -m 20 -A curl/8.0 -H "Authorization: Bearer $WOODPECKER_TOKEN" \
+        "$WP_WOODPECKER_URL/api/repos/$id/pipelines?page=1&perPage=10" 2>/dev/null | python3 -c '
 import json,sys
-offen=[p for p in json.loads(sys.argv[1]) if p.get("branch")=="master"
+try: laeufe=json.load(sys.stdin)
+except ValueError: sys.exit(3)
+offen=[p for p in laeufe if p.get("branch")=="master"
        and p.get("event") in ("push","manual","deployment")
        and p.get("status") in ("pending","running","blocked")]
-for p in offen: print("  %s #%s %s %s" % (sys.argv[2], p["number"], p["event"], p["status"]), file=sys.stderr)
-sys.exit(1 if offen else 0)' "$json" "$repo"; then laeuft=1; fi
-    done
-    return "$laeuft"
+for p in offen: print("  %s #%s %s %s" % (sys.argv[1], p["number"], p["event"], p["status"]), file=sys.stderr)
+sys.exit(1 if offen else 0)' "$1"
 }
 
-# Wartet bis zu $1 Minuten auf deploy_laeuft_nicht. 0 = Ruhe, sonst der letzte Rueckgabewert.
+# Wartet bis zu $2 Minuten auf deploy_laeuft_nicht $1. 0 = Ruhe, sonst der letzte Rueckgabewert.
 warte_auf_deploy_ruhe() {
-    local minuten="${1:-60}" ende rc
+    local minuten="${2:-60}" ende rc
     ende=$(( $(date +%s) + minuten * 60 ))
     while :; do
-        rc=0; deploy_laeuft_nicht || rc=$?
+        rc=0; deploy_laeuft_nicht "$1" || rc=$?
         [ "$rc" = 1 ] || return "$rc"
         [ "$(date +%s)" -lt "$ende" ] || return 1
-        log "ein Deploy laeuft noch, warte"; sleep 60
+        log "$1: ein Lauf auf master ist noch offen, warte"; sleep 60
     done
 }
 
@@ -107,20 +97,6 @@ warte_auf_pruefungen() {
         sleep "${WP_TAKT:-30}"
     done
     return 2
-}
-
-# Wartet, bis ein Artefakt im Paket-Repo abrufbar ist. $1 = groupId-Pfad (ch/plaintext),
-# $2 = artifactId, $3 = Version, $4 = Endung (Vorgabe pom). ACHTUNG (Lauf 10/#7, 29.09.2026): der
-# Parent-POM liegt frueher oben als die Module — fuer "Release vollstaendig" ein BLATT-Jar pruefen
-# (release_fertig), nicht den Parent.
-warte_auf_artefakt() {
-    local pfad="$1" art="$2" ver="$3" endung="${4:-pom}" url
-    url="${WP_MAVEN_URL:-https://maven.plaintext.ch/releases}/$pfad/$art/$ver/$art-$ver.$endung"
-    for _ in $(seq 1 "${WP_ARTEFAKT_VERSUCHE:-120}"); do
-        curl -fsS -A curl/8.0 -o /dev/null "$url" 2>/dev/null && return 0
-        sleep "${WP_TAKT:-30}"
-    done
-    return 1
 }
 
 # Woodpecker-Id eines Repos (stdout). Rueckgabe 3, wenn nicht pruefbar.
@@ -153,28 +129,6 @@ print(l[0]["status"] if l else "fehlt")' "$sha" 2>/dev/null)" || stand="unlesbar
         [ "$(date +%s)" -lt "$ende" ] || { bericht "  $repo: Lauf zu ${sha:0:8} nach $minuten min: $stand"; return 2; }
         log "$repo: Lauf zu ${sha:0:8} ist $stand, warte"; sleep "${WP_TAKT:-30}"
     done
-}
-
-# SHA des Commits, aus dem der Release X gebaut wurde: der Eltern-Commit von
-# "Release version X" (deploy.yml committet die Version auf den gebauten Stand).
-# $1 Klonverzeichnis (frisch gefetcht), $2 Version.
-release_quelle() {
-    local rc
-    rc="$(git -C "$1" log origin/master -30 --format='%H %s' | awk -v v="$2" '$2=="Release" && $3=="version" && $4==v {print $1; exit}')"
-    [ -n "$rc" ] || return 1
-    git -C "$1" rev-parse "$rc^"
-}
-
-# Wartet, bis /nosec/version die erwartete Version meldet. $1 = URL, $2 = Version.
-warte_auf_rollout() {
-    local url="$1" ver="$2" ist=""
-    for _ in $(seq 1 80); do
-        ist="$(curl -fsS -m 15 -A curl/8.0 "$url" 2>/dev/null | head -c 60 || true)"
-        [ "$ist" = "$ver" ] && return 0
-        sleep "${WP_TAKT:-30}"
-    done
-    bericht "  Rollout nicht belegt: $url meldet '$ist', erwartet $ver"
-    return 1
 }
 
 # Liest die Version aus dem letzten "Release version X"-Commit auf master. $1 = Klonverzeichnis.

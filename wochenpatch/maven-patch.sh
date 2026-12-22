@@ -2,24 +2,21 @@
 # wochenpatch/maven-patch.sh — zieht in einem Maven-Repo alle PATCH- und MINOR-Updates nach
 # (Karte 1340; Entscheid Daniel 29.09.2026: Patch und Minor automatisch, Major nie).
 #
-#   maven-patch.sh <repo-verzeichnis> [--parent <root-version>] [--app <app-version>]
+#   maven-patch.sh <repo-verzeichnis>
 #
 # Was es tut:
 #   1. versions:update-properties und versions:use-latest-releases, beide mit
 #      allowMajorUpdates=false und allowMinorUpdates=true — die erste Stelle bleibt, zweite und
 #      dritte duerfen springen.
-#      Eigene Artefakte (ch.plaintext:*, alle plaintext-*-Properties) bleiben unberuehrt: deren
-#      Version setzt der Aufrufer ausdruecklich mit --parent/--app.
+#      Eigene Versionen (ch.plaintext:*, alle plaintext-*-Properties) bleiben unberuehrt, die hebt
+#      der bump-agent mit seinen Vertragspruefungen (Karte 3010).
 #   2. Mehrfach, bis sich nichts mehr aendert: das Plugin zieht je Lauf nicht immer alles
 #      (gemessen am 28.09.2026 in root: der zweite Lauf fand jackson/postgresql, der erste nicht).
-#   3. Optional den plaintext-root-Parent und <plaintext-root.version> (--parent) sowie
-#      <plaintext-app.version> (--app, nur guild).
-#
 # Warum ein Plugin und keine Liste: Am 28.09.2026 wurden die Versionen von Hand aus dem
 # Renovate-Dashboard uebertragen — jackson 3.1.7 und postgresql 42.7.13 gingen dabei verloren.
 #
-#   4. Nachkontrolle (majorwaechter, laeuft vor Schritt 3): jede geaenderte Version wird gegen die alte geprueft und
-#      zurueckgesetzt, wenn die erste Stelle springt ODER eines der beiden kein SemVer-artiges
+#   3. Nachkontrolle (majorwaechter): jede geaenderte Version wird gegen die alte geprueft und
+#      zurueckgesetzt, wenn es eine eigene Version (plaintext-*) ist, die erste Stelle springt ODER eines der beiden kein SemVer-artiges
 #      Schema hat (Datum wie 20240101, Kalender wie 2024.1.0 — erste Stelle >= 1000, oder
 #      ueberhaupt keine Zahlen-Punkt-Form). Solche Schemata nimmt der Lauf nie automatisch; das
 #      Plugin kennt diesen Unterschied nicht und haelt einen neuen Kalenderstand fuer "Minor".
@@ -27,15 +24,7 @@
 # Ausgabe auf stdout: eine Zeile je geaenderter Version (fuer Commit und Bericht). Ende 0 auch
 # ohne Aenderung; der Aufrufer entscheidet am git diff.
 set -euo pipefail
-DIR="${1:?Repo-Verzeichnis fehlt}"; shift
-PARENT=""; APP=""
-while [ $# -gt 0 ]; do
-    case "$1" in
-        --parent) PARENT="$2"; shift 2 ;;
-        --app)    APP="$2"; shift 2 ;;
-        *) echo "unbekannte Option: $1" >&2; exit 2 ;;
-    esac
-done
+DIR="${1:?Repo-Verzeichnis fehlt}"
 cd "$DIR"
 V="org.codehaus.mojo:versions-maven-plugin:${WP_VERSIONS_PLUGIN:-2.21.0}"
 AUSNAHMEN='plaintext-root.version,plaintext-app.version,plaintext-root-interfaces.version,plaintext.version'
@@ -79,8 +68,9 @@ for runde in 1 2 3; do
     echo "Runde $runde hat etwas geaendert, noch eine" >&2
 done
 
-# 4. majorwaechter: verbotene Spruenge zeilengenau zuruecknehmen (auf stderr gemeldet). VOR dem
-#    Setzen von --parent/--app: die eigenen Versionen bestimmt der Aufrufer, nicht diese Regel.
+# 3. majorwaechter: verbotene Spruenge zeilengenau zuruecknehmen (auf stderr gemeldet). Eigene
+#    Versionen gehoeren dazu: excludeProperties kennt keine Platzhalter, der Wochenpatch hob deshalb
+#    am 01.11.2026 plaintext-modul-fotos mit (app#1170).
 git diff -U0 -- '*pom.xml' .mvn/extensions.xml 2>/dev/null | python3 -c '
 import re,sys
 def erlaubt(alt,neu):
@@ -103,7 +93,8 @@ while i<len(zeilen):
         if len(minus)==len(plus):
             for k,(a,b) in enumerate(zip(minus,plus)):
                 va=re.search(r">([^<]+)</",a); vb=re.search(r">([^<]+)</",b)
-                if va and vb and va.group(1)!=vb.group(1) and not erlaubt(va.group(1).strip(),vb.group(1).strip()):
+                eigen=re.match(r"\s*<plaintext-",a)
+                if va and vb and va.group(1)!=vb.group(1) and (eigen or not erlaubt(va.group(1).strip(),vb.group(1).strip())):
                     zurueck.setdefault(datei,[]).append((start+k,a))
                     print(f"majorwaechter: {datei}:{start+k} {va.group(1)} -> {vb.group(1)} zurueckgenommen",file=sys.stderr)
         continue
@@ -113,24 +104,6 @@ for datei,liste in zurueck.items():
     for nr,alt in liste: inhalt[nr-1]=alt
     open(datei,"w",encoding="utf-8").write("\n".join(inhalt))
 '
-
-if [ -n "$PARENT" ]; then
-    # Nur der Parent plaintext-root-parent, nicht der Spring-Boot-Parent in root selbst.
-    python3 - "$PARENT" <<'PY'
-import re,sys,glob
-neu=sys.argv[1]
-for p in ['pom.xml']:
-    t=open(p,encoding='utf-8').read()
-    t=re.sub(r'(<artifactId>plaintext-root-parent</artifactId>\s*<version>)[^<]+(</version>)',
-             r'\g<1>'+neu+r'\2',t,count=1)
-    t=re.sub(r'<plaintext-root.version>[^<]+</plaintext-root.version>',
-             '<plaintext-root.version>'+neu+'</plaintext-root.version>',t)
-    open(p,'w',encoding='utf-8').write(t)
-PY
-fi
-if [ -n "$APP" ]; then
-    sed -i "s|<plaintext-app.version>[^<]*</plaintext-app.version>|<plaintext-app.version>$APP</plaintext-app.version>|" pom.xml
-fi
 
 # Zusammenfassung: alte -> neue Version je geaenderter Zeile
 # Bei <version>-Zeilen (use-latest-releases) steht statt "version" die artifactId davor, die der
