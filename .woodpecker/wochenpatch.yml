@@ -1,9 +1,9 @@
 # ═══════════════════════════════════════════════════════════════════════════════
 #  Woodpecker-Job: WOECHENTLICHER PATCH-RELEASE (Karte 1340)
 #
-#  Faehrt wochenpatch/lauf.sh: Patch-Updates in root, app, guild, schuetu, iot und
-#  ProjectMind, PR je Repo, im Modus "ausrollen" Merge, Release und Rollout nacheinander
-#  (Beleg /nosec/version), iot mit [skip ci] ohne Rollout. Einzelheiten: wochenpatch/README.md.
+#  Faehrt wochenpatch/lauf.sh: Patch-Updates in root, app, guild, schuetu und
+#  ProjectMind, PR je Repo, im Modus "ausrollen" Merge und Release nacheinander. PROD startet dabei
+#  nicht neu, das macht huellen-ausrollen (Karte 3010). Einzelheiten: wochenpatch/README.md.
 #
 #  WANN
 #    cron "wochenpatch"  (am Repo angelegt, NICHT in dieser Datei — Woodpecker filtert hier nur
@@ -17,13 +17,13 @@
 #  pull_request bekommt bewusst keines):
 #    mvn_deploy_token    GitHub-PAT daniel-marthaler (repo, write:packages): Klon, Push, PR,
 #                        Merge, Workflow-Dispatch; Maven-Fallback GitHub Packages
-#    woodpecker_token    Woodpecker-API: offene Deploy-Laeufe vor jedem Merge
+#    woodpecker_token    Woodpecker-API: offene master-Laeufe, push-Lauf nach dem Merge
 #    pushover_app_token, pushover_user_key   Schlussmeldung
 #  Ein from_secret ohne hinterlegtes Secret verwirft die GANZE Pipeline lautlos (Memory
 #  woodpecker-from-secret-blockiert-start) — Secrets zuerst anlegen, dann diese Datei.
 #
-#  LAUFZEIT: "ausrollen" braucht Stunden (vier Releases nacheinander). Das Repo-Timeout in
-#  Woodpecker ist deshalb hoeher als die 120 min der Anwendungs-Repos.
+#  LAUFZEIT: "ausrollen" braucht Stunden. Das Repo-Timeout in Woodpecker muss 360 min sein
+#  (30 min brachen den Lauf vom 13.12.2026 ab).
 # ═══════════════════════════════════════════════════════════════════════════════
 when:
   - event: cron

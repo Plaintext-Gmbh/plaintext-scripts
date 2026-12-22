@@ -19,7 +19,7 @@ case "${CI_PIPELINE_EVENT:-}" in
             *)
                 echo "════════════════════════════════════════════════════════════════"
                 echo " AUSSTIEG: manueller Lauf ohne Ansage."
-                echo " Der Wochenpatch merged und rollt root, app, guild und schuetu aus."
+                echo " Der Wochenpatch merged in root, app, guild und schuetu und loest Releases aus."
                 echo " Ein Klick auf 'Run pipeline' soll das nicht aus Versehen tun."
                 echo ""
                 echo " Wirklich gewollt? Im 'Run pipeline'-Dialog die Variable setzen:"

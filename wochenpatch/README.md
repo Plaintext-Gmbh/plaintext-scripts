@@ -10,10 +10,10 @@ nicht dazu.
 |---|---|
 | `lauf.sh` | Ablauf ueber alle Repos, Modus `trocken` (Vorgabe), `pr` oder `ausrollen` |
 | `freigabe.sh` | Woodpecker: cron = `ausrollen`, manual nur mit Variable `wochenpatch` |
-| `maven-patch.sh` | Patch- und Minor-Updates per versions-maven-plugin (erste Stelle bleibt, Datums-/Kalenderversionen nie), optional root-/app-Version |
+| `maven-patch.sh` | Patch- und Minor-Updates per versions-maven-plugin (erste Stelle bleibt, Datums-/Kalenderversionen und eigene Versionen `plaintext-*` nie) |
 | `owasp-tote-suppressionen.sh` | entfernt gepinnte OWASP-Suppressionen, deren Version nicht mehr auf dem Klassenpfad liegt |
 | `projectmind-patch.sh` | `cargo update` + `pnpm update` mit Tests |
-| `lib.sh` | Warten auf PR-Pruefungen, Paket-Repo, `/nosec/version`, laufende Deploys (Woodpecker-API) |
+| `lib.sh` | Warten auf PR-Pruefungen und push-Laeufe (Woodpecker-API), Release-Version lesen |
 | `../.woodpecker/wochenpatch.yml` | der Job (Cron `wochenpatch`, Sonntag 04:07 UTC) |
 | `../test-wochenpatch.sh` | Testharnisch ohne Netz (mvn-, gh-, curl-Attrappen, lokale Repos) |
 
@@ -32,33 +32,37 @@ Entscheid Daniel, 29.09.2026: **Patch und Minor automatisch, Major nie.**
 
 | Modus | Wirkung |
 |---|---|
-| `trocken` | Vorflug: klonen, patchen, OWASP, `test-compile`, fremde PRs und Deploy-Lage ansehen, Bericht je Repo. Kein Push, kein PR, kein Merge, kein Pushover. |
+| `trocken` | Vorflug: klonen, patchen, OWASP, `test-compile`, fremde PRs und offene master-Laeufe ansehen, Bericht je Repo. Kein Push, kein PR, kein Merge, kein Pushover. |
 | `pr` | je Repo ein PR `wochenpatch/<datum>`, nichts wird gemergt |
-| `ausrollen` | wie am 28.09.2026 von Hand, siehe unten. Entscheid Daniel 29.09.2026; der Cron faehrt diesen Modus. |
+| `ausrollen` | mergen und Releases abwarten, siehe unten. Entscheid Daniel 29.09.2026; der Cron faehrt diesen Modus. |
 
 Von Hand in Woodpecker: *Run pipeline* mit der Variable `wochenpatch = trocken|pr|ausrollen`.
 Ohne Variable endet jeder Step sofort gruen (freigabe.sh).
 
-## Reihenfolge im Modus `ausrollen`
+## Was er tut und was nicht (Karte 3010)
 
-root → (Paket-Repo abwarten) → app mit neuer root-Version → (Paket-Repo) → guild mit neuer
-root- und app-Version → schuetu → iot (gemergt mit `[skip ci]`, **kein** Rollout) → ProjectMind
-(PR, Release-PR, Cargo.lock nachziehen, Tag). fwtool ist seit 23.09.2026 archiviert und fehlt.
+Die Anwendungen sind reine Hüllen: `/nosec/version` meldet die root-Version, ein Merge in app, guild oder
+schuetu startet PROD nicht neu. Drei Werkzeuge teilen sich die Arbeit:
 
+| Werkzeug | Aufgabe | Wann |
+|---|---|---|
+| Wochenpatch (hier) | Fremdabhängigkeiten in root, app, guild, schuetu und ProjectMind | So 04:07 UTC |
+| `ci-bump-agent` (plaintext-devops) | root-Parent, app-Version, `plaintext-modul-*` | So, Di, Do 03:00 |
+| `huellen-ausrollen` (plaintext-config) | neueste root als Hülle auf alle Instanzen, Beleg `/nosec/version` | nach dem bump-agent |
 
-**Release fertig** heisst: der Woodpecker-push-Lauf des Commits, aus dem `Release version X`
-gebaut wurde, ist `success` (bei failure/killed Abbruch), UND ein Blatt-Jar liegt im Paket-Repo
-(root: `plaintext-root-watch`, app: `plaintext-app-basis`; bis app 2.2055.0 `plaintext-z-kontakte`, bis 2.2062.0
-`plaintext-z-wiki`, bis 2.2091.0 `plaintext-z-briefing`, die seit Karte 1601/1721 in eigenen Repos liegen). Der Parent-POM allein reicht nicht:
-im Lauf 10/#7 (29.09.2026) lag `plaintext-root-parent` 1.732.0 schon oben, die Module noch nicht.
+Das root-Release vom Sonntag geht also am Dienstag live. Sofort: `huellen-ausrollen <root-version>` von Hand.
 
-**Wiederaufsetzbar:** Hat root (bzw. app) nichts zu patchen, weil ein frueherer Lauf es schon
-gemergt und released hat, wird es nicht erneut angefasst; die Kinder folgen der zuletzt
-veroeffentlichten Version, sobald deren Release fertig ist. Einfach denselben Lauf nochmals starten.
+## Ablauf im Modus `ausrollen`
+
+root → app → guild → schuetu → ProjectMind, nacheinander. Je Maven-Repo: PR, Prüfungen grün, Squash-Merge,
+push-Lauf des Merge-Commits grün, neuer Release-Commit. guild besteht nur noch aus Tests und hat kein Release.
+Die Repos hängen nicht voneinander ab, die Reihenfolge begrenzt nur die Last. Die erste rote Prüfung beendet
+den Lauf. Er ist wiederaufsetzbar: ein schon gepatchtes Repo meldet «nichts zu patchen».
 
 ## Einrichtung in Woodpecker (erledigt 29.09.2026, Karte 1340)
 
-1. `plaintext-scripts` in Woodpecker aktiviert, Timeout hoeher als die 120 min der Apps.
+1. `plaintext-scripts` in Woodpecker aktiviert, **Repo-Timeout 360 min**. Karte 2806 setzte es am 07.12.2026 mit
+   allen anderen Repos auf 30 min, der Lauf 10/156 (13.12.) wurde deshalb nach 30 min abgebrochen, ohne Meldung.
 2. Secrets am Repo, Ereignisse nur `cron` und `manual` (das Repo ist oeffentlich):
    `mvn_deploy_token` (GitHub-PAT, Vault `github.mvn-deploy-pat (daniel-marthaler)`),
    `woodpecker_token` (Vault `woodpecker.api-token`), `pushover_app_token` und
@@ -66,26 +70,22 @@ veroeffentlichten Version, sobald deren Release fertig ist. Einfach denselben La
 3. Cron `wochenpatch`, `7 4 * * 0`, Zweig `master`, eingeschaltet.
 4. Erst danach `.woodpecker/wochenpatch.yml` mit den `from_secret`-Zeilen.
 
-## Vorprüfung, Auto-Bumps, Meldung (Karte 1419)
+## Vorprüfung und Meldung (Karten 1419, 3010)
 
-- **Vorprüfung vor root:** Bevor root angefasst wird, liest der Job in allen Repos die offenen PRs.
-  Ist irgendwo ein fremder PR offen (weder `renovate/`, noch `wochenpatch/`, noch
-  `chore/root-autobump`, kein Draft — Karte 2762) oder ist die Deploy-Lage nicht prüfbar, endet `ausrollen` sofort, ohne
-  etwas zu verändern, und nennt Repo und PR-Nummern. Am 04.10.2026 war root schon released, als app
-  an fremden PRs scheiterte. `trocken` und `pr` schreiben den Befund nur in den Bericht.
-- **Auto-Bump-PRs** (`chore/root-autobump`) setzen dieselbe Root-Version wie der Wochenpatch und
-  werden in `ausrollen` mit Kommentar geschlossen: einmal nach der Vorprüfung und noch einmal direkt
-  vor jedem Merge, weil der root-Release inzwischen neue eröffnet haben kann.
-- **Pushover:** Abbruchgrund und `Liegengeblieben: …` stehen vorn, der Text wird unter 1024 Zeichen
+- **Vorprüfung vor root:** Der Job liest in allen Repos die offenen PRs. Ein fremder PR sperrt nur sein Repo; es
+  wird übersprungen und gemeldet, die übrigen laufen. Bis Karte 3010 hielt er alles an: 7 der 10 Cron-Läufe vom
+  18.10. bis 20.12.2026 endeten so. Sind PRs oder Woodpecker nicht lesbar, endet `ausrollen`, ohne etwas zu ändern.
+- **Nicht fremd** sind Drafts (Karte 2762), `renovate/`, `dependabot/`, `wochenpatch/` und die Zweige des bump-agent
+  (`chore/root-autobump`, `chore/root-bump-`, `chore/modul-bump-`, `chore/groupid-`). Sie bleiben offen.
+- **Pushover:** Abbruchgrund, `Liegengeblieben: …` und `Uebersprungen: …` stehen vorn, der Text wird unter 1024 Zeichen
   gekürzt (Grenze der Pushover-API), mit Link auf den Woodpecker-Lauf. Der Versand steht im Log
   (`Pushover gesendet …` oder `FEHLER Pushover: rc=…`). Fehlt Skript oder Token, ist das ein
   Fehler: ein sonst gelungener Lauf endet dann mit Exit 4.
 
 ## Bekannte Grenzen
 
-- Der Deploy-Slot (Karte 413, Nextcloud Deck) wird nicht belegt — der Job hat keinen Deck-Zugang.
-  Ersatz: vor jedem Merge wartet er, bis in keinem Deploy-Repo ein Woodpecker-Lauf auf `master`
-  offen ist, arbeitet die Repos strikt nacheinander ab und merged nur ohne fremden offenen PR.
-  Ein Agent, der den Slot haelt, aber noch nicht gemergt hat, bleibt damit unsichtbar.
+- Der Deploy-Slot (Karte 413) wird nicht belegt und nicht gebraucht: der Lauf startet PROD nicht neu. Vor jedem
+  Merge wartet er bis zu 90 min, bis im selben Repo kein Lauf auf `master` offen ist (der bump-agent merged sonntags auch).
+- fwtool (seit 28.10.2026 wieder aktiv) und die `plaintext-modul-*`-Repos sind nicht dabei.
 - Rotiert das GitHub-PAT, muss auch das Secret `mvn_deploy_token` an plaintext-scripts neu.
 - Majors bleiben liegen und stehen weiter im Renovate-Dashboard.

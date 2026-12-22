@@ -6,18 +6,19 @@
 #   2. owasp-tote-suppressionen.sh entfernt GENAU die exakt gepinnten Eintraege, deren Version
 #      nicht auf dem Klassenpfad liegt — und laesst Eintraege mit vorhandener Version sowie
 #      offene regex-Bereiche stehen (Positiv- und Negativkontrolle, Fall vom 28.09.2026).
-#   3. maven-patch.sh meldet eine von der Attrappe geaenderte Version als "alt -> neu" und setzt
-#      mit --parent den plaintext-root-parent UND <plaintext-root.version>. Patch und Minor werden
-#      genommen, Major, Datums- und Kalenderversionen zurueckgenommen (Entscheid 29.09.2026).
+#   3. maven-patch.sh meldet eine von der Attrappe geaenderte Version als "alt -> neu". Patch und Minor
+#      werden genommen, Major, Datums- und Kalenderversionen zurueckgenommen (Entscheid 29.09.2026),
+#      ebenso eigene Versionen (root-Parent, plaintext-*, Karte 3010: Sache des bump-agent).
 #   4. freigabe.sh: ein manueller Lauf ohne Variable tut nichts, cron heisst "ausrollen".
 #   5. deploy_laeuft_nicht erkennt einen laufenden master-Lauf (Positivkontrolle) und meldet
 #      "nicht pruefbar" ohne Token.
 #   6. lauf.sh im Modus "trocken" gegen lokale Repos (gh/curl-Attrappen): Bericht je Repo, KEIN
 #      Push, KEIN PR, KEIN Merge — Gegenprobe: derselbe Aufbau im Modus "pr" pusht und eroeffnet.
-#   7./8. Release erst mit gruenem Lauf; Wiederaufsetzen nach einem Abbruch.
-#   9. Haertung (Karte 1419): Vorpruefung aller Repos VOR dem root-Merge (fremder PR -> Abbruch ohne
-#      jede Aenderung, Gegenprobe: ohne fremden PR wird root gemergt), Auto-Bump-PRs geschlossen,
-#      gh-Fehler = Abbruch, Pushover mit Abbruchgrund vorn, gekuerzt, Versand im Log belegt.
+#   7. warte_auf_pipeline: nur der Lauf des eigenen Commits zaehlt.
+#   8. Voller Lauf "ausrollen" (Karte 3010): vier Merges in Reihenfolge, Release je Repo belegt, guild
+#      ohne Release, kein Blick auf /nosec/version. Gegenproben: roter push-Lauf, fehlender Release.
+#   9. Vorpruefung: ein fremder PR sperrt nur sein Repo, PRs des bump-agent sperren nicht und bleiben
+#      offen, nicht Pruefbares bricht vor jeder Aenderung ab; Pushover-Beleg (Karte 1419).
 #
 # Aufruf:  ./test-wochenpatch.sh
 set -u
@@ -44,7 +45,7 @@ for a in "$@"; do
     *use-latest-releases) { [ "${MOCK_PLUGIN_FEHLER:-0}" = 1 ] || { [ "${MOCK_PLUGIN_FEHLER:-0}" = einmal ] && [[ " $* " != *" -pl "* ]]; }; } && echo "[ERROR] Failed to execute goal org.codehaus.mojo:versions-maven-plugin:2.21.0:use-latest-releases (default-cli) on project plaintext-z-wiki: Execution default-cli failed: java.lang.ArrayIndexOutOfBoundsException: Index 1 out of bounds for length 0" ;;
     *update-properties) sed -i -e 's|<joda-time.version>2.14.3<|<joda-time.version>2.14.4<|' \
         -e 's|<minor.version>1.2.0<|<minor.version>1.3.0<|' -e 's|<major.version>3.1.0<|<major.version>4.0.0<|' \
-        -e 's|<datum.version>20240101<|<datum.version>20250101<|' -e 's|<kalender.version>2024.1.0<|<kalender.version>2024.2.0<|' pom.xml ;;
+        -e 's|<plaintext-modul-fotos.version>3.0.1<|<plaintext-modul-fotos.version>3.0.2<|' -e 's|<datum.version>20240101<|<datum.version>20250101<|' -e 's|<kalender.version>2024.1.0<|<kalender.version>2024.2.0<|' pom.xml ;;
   esac
 done
 exit 0
@@ -90,6 +91,7 @@ cat > "$M/pom.xml" <<'XML'
     </parent>
     <properties>
         <plaintext-root.version>1.725.0</plaintext-root.version>
+        <plaintext-modul-fotos.version>3.0.1</plaintext-modul-fotos.version>
         <joda-time.version>2.14.3</joda-time.version>
         <minor.version>1.2.0</minor.version>
         <major.version>3.1.0</major.version>
@@ -100,11 +102,11 @@ cat > "$M/pom.xml" <<'XML'
 XML
 ( cd "$M" && git init -q && git add pom.xml && git -c user.name=t -c user.email=t@t commit -q -m init )
 export MVN_ARGS_LOG="$ARBEIT/mvn-args.log"
-aus="$("$HIER/wochenpatch/maven-patch.sh" "$M" --parent 1.726.0 2>/dev/null)"
+aus="$("$HIER/wochenpatch/maven-patch.sh" "$M" 2>/dev/null)"
 unset MVN_ARGS_LOG
 grep -q 'joda-time.version 2.14.3 -> 2.14.4' <<<"$aus" && ok "maven-patch meldet joda-time" || fail "maven-patch Ausgabe: '$aus'"
-grep -q '<version>1.726.0</version>' "$M/pom.xml" && ok "maven-patch setzt den Parent" || fail "Parent nicht gesetzt"
-grep -q '<plaintext-root.version>1.726.0<' "$M/pom.xml" && ok "maven-patch setzt plaintext-root.version" || fail "plaintext-root.version nicht gesetzt"
+grep -q '<version>1.725.0</version>' "$M/pom.xml" && grep -q '<plaintext-root.version>1.725.0<' "$M/pom.xml" && ok "maven-patch: root-Parent unberuehrt" || fail "maven-patch: root-Parent geaendert"
+grep -q '<plaintext-modul-fotos.version>3.0.1<' "$M/pom.xml" && ! grep -q 'plaintext-modul' <<<"$aus" && ok "maven-patch: eigene Modul-Version zurueckgenommen" || fail "maven-patch: eigene Modul-Version gehoben ('$aus')"
 grep -qx -- '-DallowMinorUpdates=true' "$ARBEIT/mvn-args.log" && grep -qx -- '-DallowMajorUpdates=false' "$ARBEIT/mvn-args.log" \
     && ! grep -q -- '-DallowMinorUpdates=false' "$ARBEIT/mvn-args.log" \
     && ok "maven-patch: Plugin mit Minor ja, Major nein" || fail "maven-patch Plugin-Schalter: $(sort -u "$ARBEIT/mvn-args.log" | tr '\n' ' ')"
@@ -144,6 +146,12 @@ case "$1 $2" in
   "pr list") [ "${MOCK_GH_FEHLER:-0}" = 1 ] && exit 1
              if [ -n "${MOCK_PRS:-}" ] && [ -f "$MOCK_PRS/$repo" ]; then cat "$MOCK_PRS/$repo"; fi ;;
   "pr create") echo "https://github.com/x/y/pull/7" ;;
+  "pr merge") # Squash-Merge und (ausser guild) der Release-Commit des push-Laufs auf master
+      g="${MOCK_GIT:-}/$repo.git"; [ -d "$g" ] || exit 0
+      c() { git -C "$g" update-ref refs/heads/master "$(git -C "$g" -c user.name=t -c user.email=t@t commit-tree 'master^{tree}' -p master -m "$1")"; }
+      c "chore(deps): Wochenpatch"
+      case " plaintext-guild ${MOCK_OHNE_RELEASE:-} " in *" $repo "*) ;; *) c "Release version 1.3.0 [skip ci]" ;; esac ;;
+  "pr view") echo abc ;;
   "pr checks") printf 'ci/woodpecker/pr/build\tpass\t1m\thttps://ci.example/1\n' ;;
 esac
 exit 0
@@ -155,8 +163,7 @@ case "$url" in
   */api/repos/lookup/*) echo '{"id":1}' ;;
   */pipelines*) if [ "${MOCK_LAEUFT:-0}" = 1 ]; then echo '[{"number":5,"branch":"master","event":"push","status":"running"}]'
                 else echo "[{\"number\":4,\"branch\":\"master\",\"event\":\"push\",\"commit\":\"${MOCK_PIPE_COMMIT:-abc}\",\"status\":\"${MOCK_PIPE_STATUS:-success}\"}]"; fi ;;
-  */plaintext-root-watch-*.jar|*/plaintext-app-basis-*.jar) [ "${MOCK_ARTEFAKT:-1}" = 1 ] || exit 22 ;;
-  */nosec/version) echo 1.2.0 ;;
+  */nosec/version) echo "$url" >> "$GH_LOG"; echo 3.173.0 ;;
   *) exit 22 ;;
 esac
 MOCK
@@ -164,14 +171,14 @@ chmod +x "$ARBEIT/bin/gh" "$ARBEIT/bin/curl"
 export GH_LOG="$ARBEIT/gh.log"
 
 # 5. deploy_laeuft_nicht
-d() { ( set -euo pipefail; . "$HIER/wochenpatch/lib.sh"; rc=0; deploy_laeuft_nicht 2>/dev/null || rc=$?; echo "$rc" ); }
+d() { ( set -euo pipefail; . "$HIER/wochenpatch/lib.sh"; rc=0; deploy_laeuft_nicht plaintext-app 2>/dev/null || rc=$?; echo "$rc" ); }
 [ "$(WOODPECKER_TOKEN=x d)" = 0 ] && ok "deploy: Ruhe erkannt" || fail "deploy: Ruhe"
 [ "$(WOODPECKER_TOKEN=x MOCK_LAEUFT=1 d)" = 1 ] && ok "deploy: laufender master-Lauf erkannt" || fail "deploy: laufender Lauf nicht erkannt"
 [ "$(WOODPECKER_TOKEN='' d)" = 3 ] && ok "deploy: ohne Token nicht pruefbar" || fail "deploy: ohne Token"
 
 # 6. lauf.sh trocken gegen lokale Repos
 QUELLE="$ARBEIT/quelle"; mkdir -p "$QUELLE"
-for r in plaintext-root plaintext-app plaintext-guild plaintext-schuetu plaintext-iot; do
+for r in plaintext-root plaintext-app plaintext-guild plaintext-schuetu; do
     w="$ARBEIT/w-$r"; mkdir -p "$w"
     printf '<project>\n  <properties>\n    <joda-time.version>2.14.3</joda-time.version>\n  </properties>\n</project>\n' > "$w/pom.xml"
     ( cd "$w" && git init -q -b master && git add pom.xml \
@@ -186,11 +193,10 @@ lauf() {   # $1 Modus
 }
 lauf trocken && ok "trocken: Lauf endet mit 0" || fail "trocken: Lauf rot ($(tail -3 "$ARBEIT/lauf-trocken.err"))"
 B="$ARBEIT/bericht-trocken.txt"
-[ "$(grep -c 'wuerde PR' "$B")" = 5 ] && ok "trocken: Bericht fuer alle fuenf Repos" || fail "trocken: $(grep -c 'wuerde PR' "$B") statt 5 Repos im Bericht"
+[ "$(grep -c 'wuerde PR' "$B")" = 4 ] && ok "trocken: Bericht fuer alle vier Repos" || fail "trocken: $(grep -c 'wuerde PR' "$B") statt 4 Repos im Bericht"
 grep -q 'joda-time.version 2.14.3 -> 2.14.4' "$B" && ok "trocken: Aenderung im Bericht" || fail "trocken: Aenderung fehlt"
-grep -q 'plaintext-iot: wuerde PR "chore(deps): Wochenpatch [0-9-]*" eroeffnen, Merge-Betreff "[^"]*\[skip ci\]"' "$B" && ok "trocken: iot Merge-Betreff mit [skip ci]" || fail "trocken: iot Merge-Betreff ohne [skip ci]"
 grep -q 'wuerde PR "[^"]*\[skip ci\]' "$B" && fail "trocken: [skip ci] im PR-Titel (verhindert die PR-CI)" || ok "trocken: PR-Titel ohne [skip ci]"
-grep -q 'Deploy-Lage: kein offener Lauf' "$B" && ok "trocken: Deploy-Lage geprueft" || fail "trocken: Deploy-Lage fehlt"
+grep -A3 'plaintext-guild: wuerde' "$B" | grep -q 'kein Release' && ok "trocken: guild ohne Release" || fail "trocken: guild"
 grep -q -E 'gh pr (create|merge)|gh workflow' "$GH_LOG" && fail "trocken: gh schreibt ($(grep -E 'create|merge|workflow' "$GH_LOG" | head -1))" || ok "trocken: kein PR, kein Merge"
 [ -z "$(git -C "$QUELLE/plaintext-app.git" branch --list 'wochenpatch/*')" ] && ok "trocken: nichts gepusht" || fail "trocken: Zweig gepusht"
 # Gegenprobe: im Modus pr sehen dieselben Attrappen den PR und den Push
@@ -208,39 +214,6 @@ p() { ( set -euo pipefail; . "$HIER/wochenpatch/lib.sh"; WP_BERICHT=/dev/null; r
 [ "$(WOODPECKER_TOKEN=x MOCK_PIPE_COMMIT=anders p 0)" = 2 ] && ok "pipeline: fremder Commit zaehlt nicht" || fail "pipeline: fremder Commit"
 [ "$(WOODPECKER_TOKEN='' p 0)" = 3 ] && ok "pipeline: ohne Token nicht pruefbar" || fail "pipeline: ohne Token"
 
-# 8. Wiederaufsetzen: root ist schon gepatcht und released (1.732.0), die Kinder stehen auf 1.731.0
-Q2="$ARBEIT/quelle2"; mkdir -p "$Q2"
-w="$ARBEIT/w2-plaintext-root"; mkdir -p "$w"
-printf '<project>\n  <properties>\n    <x.version>1.0.0</x.version>\n  </properties>\n</project>\n' > "$w/pom.xml"
-( cd "$w" && git init -q -b master && git add pom.xml && git -c user.name=t -c user.email=t@t commit -q -m "chore(deps): Wochenpatch (#267)" \
-  && git -c user.name=t -c user.email=t@t commit -q --allow-empty -m "Release version 1.732.0 [skip ci]" && git clone -q --bare . "$Q2/plaintext-root.git" )
-QUELL_SHA="$(git -C "$w" rev-parse HEAD^)"
-for r in plaintext-app plaintext-guild plaintext-schuetu plaintext-iot; do
-    w="$ARBEIT/w2-$r"; mkdir -p "$w"
-    printf '<project>\n  <parent>\n    <artifactId>plaintext-root-parent</artifactId>\n    <version>1.731.0</version>\n  </parent>\n  <properties>\n    <plaintext-root.version>1.731.0</plaintext-root.version>\n  </properties>\n</project>\n' > "$w/pom.xml"
-    ( cd "$w" && git init -q -b master && git add pom.xml && git -c user.name=t -c user.email=t@t commit -q -m "Release version 2.1.0 [skip ci]" \
-      && git clone -q --bare . "$Q2/$r.git" )
-done
-lauf2() {   # $1 Kennung, Rest: Umgebung
-    local k="$1"; shift
-    : > "$GH_LOG"
-    env "$@" WOCHENPATCH_MODUS=trocken WOCHENPATCH_TEIL=maven WP_GIT_BASIS="$Q2" WOODPECKER_TOKEN=x \
-        WP_BERICHT="$ARBEIT/bericht-$k.txt" WP_DATUM=2026-10-04 WOCHENPATCH_ARBEIT="$ARBEIT/klon-$k" \
-        WP_ARTEFAKT_VERSUCHE=1 GH_TOKEN='' CI='' "$HIER/wochenpatch/lauf.sh" >/dev/null 2>"$ARBEIT/lauf-$k.err"
-}
-lauf2 weiter MOCK_PIPE_COMMIT="$QUELL_SHA" && ok "wiederaufsetzen: Lauf endet mit 0" || fail "wiederaufsetzen: rot ($(tail -2 "$ARBEIT/lauf-weiter.err"))"
-grep -q 'plaintext-root: nichts zu patchen, Release 1.732.0 ist fertig' "$ARBEIT/bericht-weiter.txt" \
-    && ok "wiederaufsetzen: root nicht erneut gepatcht" || fail "wiederaufsetzen: root-Zeile fehlt"
-[ "$(grep -c 'plaintext-root.version 1.731.0 -> 1.732.0' "$ARBEIT/bericht-weiter.txt")" = 4 ] \
-    && ok "wiederaufsetzen: alle vier Kinder folgen 1.732.0" || fail "wiederaufsetzen: Kinder folgen nicht ($(grep -c 1.732.0 "$ARBEIT/bericht-weiter.txt"))"
-lauf2 rot MOCK_PIPE_COMMIT="$QUELL_SHA" MOCK_PIPE_STATUS=failure && fail "wiederaufsetzen: roter root-Lauf nicht erkannt" \
-    || { grep -q 'ABBRUCH: plaintext-root: Release 1.732.0 nicht fertig' "$ARBEIT/bericht-rot.txt" && ! grep -q '^plaintext-app' "$ARBEIT/bericht-rot.txt" \
-         && ok "wiederaufsetzen: roter root-Lauf -> Abbruch vor den Kindern" || fail "wiederaufsetzen rot: $(tail -2 "$ARBEIT/bericht-rot.txt")"; }
-lauf2 blatt MOCK_PIPE_COMMIT="$QUELL_SHA" MOCK_ARTEFAKT=0 && fail "wiederaufsetzen: fehlendes Blatt-Jar nicht erkannt" \
-    || { grep -q 'ABBRUCH: plaintext-root: plaintext-root-watch 1.732.0 nicht im Paket-Repo' "$ARBEIT/bericht-blatt.txt" \
-         && ok "wiederaufsetzen: fehlendes Blatt-Jar -> Abbruch" || fail "wiederaufsetzen blatt: $(tail -2 "$ARBEIT/bericht-blatt.txt")"; }
-
-# 9. Haertung Karte 1419: Vorpruefung vor root, Auto-Bump-PRs, Pushover-Beleg
 # Pushover-Attrappe: schreibt Titel und Text in eine Datei, Rueckgabe aus MOCK_PUSHOVER_RC.
 cat > "$ARBEIT/bin/pushover-attrappe" <<'MOCK'
 #!/usr/bin/env bash
@@ -251,7 +224,7 @@ MOCK
 chmod +x "$ARBEIT/bin/pushover-attrappe"
 export PUSHOVER_LOG="$ARBEIT/pushover.log"
 neue_quelle() {   # $1 Verzeichnis: frische Bare-Repos aus den Arbeitskopien von Abschnitt 6
-    mkdir -p "$1"; for r in plaintext-root plaintext-app plaintext-guild plaintext-schuetu plaintext-iot; do
+    mkdir -p "$1"; for r in plaintext-root plaintext-app plaintext-guild plaintext-schuetu; do
         git clone -q --bare "$ARBEIT/w-$r" "$1/$r.git"; done
 }
 PRS="$ARBEIT/prs"; mkdir -p "$PRS"
@@ -261,60 +234,63 @@ lauf3() {   # $1 Kennung, $2 Modus, Rest: Umgebung
     env WOCHENPATCH_MODUS="$m" WOCHENPATCH_TEIL=maven WP_GIT_BASIS="$ARBEIT/q-$k" WOODPECKER_TOKEN=x \
         WP_BERICHT="$ARBEIT/bericht-$k.txt" WP_DATUM=2026-10-04 WOCHENPATCH_ARBEIT="$ARBEIT/klon-$k" \
         WP_PUSHOVER_SKRIPT="$ARBEIT/bin/pushover-attrappe" PUSHOVER_APP_TOKEN=a PUSHOVER_USER_KEY=u \
-        MOCK_PRS="$PRS" GH_TOKEN='' CI='' "$@" "$HIER/wochenpatch/lauf.sh" >/dev/null 2>"$ARBEIT/lauf-$k.err"
+        MOCK_PRS="$PRS" MOCK_GIT="$ARBEIT/q-$k" GH_TOKEN='' CI='' "$@" "$HIER/wochenpatch/lauf.sh" >/dev/null 2>"$ARBEIT/lauf-$k.err"
 }
-echo "77 feature/karte-1412" > "$PRS/plaintext-app"
-echo "408 chore/root-autobump" > "$PRS/plaintext-guild"
-echo "12 renovate/joda-time" > "$PRS/plaintext-schuetu"
+merges() { sed -n 's/^gh pr merge .* -R Plaintext-Gmbh\/\(plaintext-[a-z]*\) .*/\1/p' "$GH_LOG" | tr '\n' ' '; }
 
-# 9a. trocken: fremder PR und Auto-Bump nur berichtet, nichts geschlossen
+# 8. Voller Lauf
+lauf3 voll ausrollen && ok "ausrollen: Lauf endet mit 0" || fail "ausrollen: rot ($(tail -3 "$ARBEIT/lauf-voll.err"))"
+B="$ARBEIT/bericht-voll.txt"
+[ "$(merges)" = "plaintext-root plaintext-app plaintext-guild plaintext-schuetu " ] && ok "ausrollen: vier Merges in Reihenfolge" || fail "ausrollen: Merges '$(merges)'"
+[ "$(grep -c ': Release 1.2.0 -> 1.3.0$' "$B")" = 3 ] && ok "ausrollen: Release in root, app, schuetu belegt" || fail "ausrollen: Releases $(grep -c 'Release 1.2.0 ->' "$B")"
+grep -q 'plaintext-guild: gemergt, push-Lauf gruen (kein Release)' "$B" && ok "ausrollen: guild ohne Release" || fail "ausrollen: guild"
+grep -q '/nosec/version' "$GH_LOG" && fail "ausrollen: wartet noch auf /nosec/version" || ok "ausrollen: kein Warten auf /nosec/version (reine Huelle)"
+lauf3 rot ausrollen MOCK_PIPE_STATUS=failure && fail "ausrollen: roter push-Lauf nicht erkannt" \
+    || { grep -q 'ABBRUCH: plaintext-root: PR #7 gemergt, aber der push-Lauf' "$ARBEIT/bericht-rot.txt" && [ "$(merges)" = "plaintext-root " ] \
+         && ok "ausrollen: roter push-Lauf -> Abbruch, nichts danach gemergt" || fail "ausrollen rot: $(tail -2 "$ARBEIT/bericht-rot.txt")"; }
+lauf3 ohne ausrollen MOCK_OHNE_RELEASE=plaintext-app && fail "ausrollen: fehlender Release nicht erkannt" \
+    || { grep -q 'ABBRUCH: plaintext-app: push-Lauf gruen, aber kein neuer Release' "$ARBEIT/bericht-ohne.txt" \
+         && grep -q '^Liegengeblieben: plaintext-app plaintext-guild plaintext-schuetu$' "$ARBEIT/bericht-ohne.txt" \
+         && ok "ausrollen: fehlender Release -> Abbruch nennt den Rest" || fail "ausrollen ohne: $(tail -2 "$ARBEIT/bericht-ohne.txt")"; }
+
+# 9. Vorpruefung
+echo "77 feature/karte-1412" > "$PRS/plaintext-app"
+printf '%s\n' "408 chore/root-autobump" "409 chore/modul-bump-plaintext-modul-files-1.5.0" "410 chore/root-bump-3.1.0" > "$PRS/plaintext-guild"
+printf '%s\n' "12 renovate/joda-time" "13 dependabot/npm_and_yarn/x" "1229 feature/2162-deck true" > "$PRS/plaintext-schuetu"
+# 9a. trocken: nur berichtet
 lauf3 v-trocken trocken && ok "vorpruefung trocken: Lauf endet mit 0" || fail "vorpruefung trocken: rot ($(tail -2 "$ARBEIT/lauf-v-trocken.err"))"
 B="$ARBEIT/bericht-v-trocken.txt"
-grep -q 'Vorpruefung: plaintext-app: fremde PRs offen: #77 feature/karte-1412' "$B" && ok "vorpruefung trocken: fremder PR mit Nummer berichtet" || fail "vorpruefung trocken: fremder PR fehlt im Bericht"
-grep -q 'plaintext-guild: Auto-Bump-PR #408 wuerde geschlossen' "$B" && ok "vorpruefung trocken: Auto-Bump berichtet" || fail "vorpruefung trocken: Auto-Bump fehlt"
-grep -q 'schuetu.*fremde PRs offen' "$B" && fail "vorpruefung: Renovate-PR als fremd gezaehlt" || ok "vorpruefung: Renovate-PR nicht fremd"
-grep -q 'gh pr close' "$GH_LOG" && fail "vorpruefung trocken: PR geschlossen" || ok "vorpruefung trocken: nichts geschlossen"
-
-# 9b. ausrollen mit fremdem PR: Abbruch VOR root — kein Push, kein PR, kein Merge, nichts geschlossen
-lauf3 v-block ausrollen && fail "vorpruefung ausrollen: fremder PR nicht erkannt" || ok "vorpruefung ausrollen: Lauf endet rot"
-B="$ARBEIT/bericht-v-block.txt"
-grep -q 'ABBRUCH: Vorpruefung: fremde PRs offen in plaintext-app (#77 feature/karte-1412) — nichts gemergt' "$B" \
-    && ok "vorpruefung ausrollen: Abbruchgrund nennt Repo und PR" || fail "vorpruefung ausrollen: $(grep ABBRUCH "$B")"
-grep -q -E 'gh pr (create|merge|close)' "$GH_LOG" && fail "vorpruefung ausrollen: gh schreibt ($(grep -E 'create|merge|close' "$GH_LOG" | head -1))" || ok "vorpruefung ausrollen: kein PR, kein Merge, nichts geschlossen"
-[ -z "$(git -C "$ARBEIT/q-v-block/plaintext-root.git" branch --list 'wochenpatch/*')" ] && ok "vorpruefung ausrollen: root nicht gepusht" || fail "vorpruefung ausrollen: root gepusht"
-grep -q '^Liegengeblieben: plaintext-root plaintext-app plaintext-guild plaintext-schuetu plaintext-iot$' "$B" && ok "vorpruefung ausrollen: alle Repos liegengeblieben" || fail "vorpruefung ausrollen: Liegengeblieben: $(grep Liegen "$B")"
-sed -n 1p "$PUSHOVER_LOG" | grep -q 'TITEL Wochenpatch 2026-10-04: ABGEBROCHEN' && sed -n 2p "$PUSHOVER_LOG" | grep -q '^ABBRUCH: Vorpruefung' \
-    && ok "pushover: Abbruchgrund in der ersten Zeile" || fail "pushover: $(head -2 "$PUSHOVER_LOG")"
-grep -q 'Pushover gesendet (ABGEBROCHEN' "$ARBEIT/lauf-v-block.err" && ok "pushover: Versand im Log belegt" || fail "pushover: kein Beleg im Log"
-
-# 9c. gh nicht lesbar: ebenfalls Abbruch vor root, statt "0 fremde PRs"
+grep -q 'Vorpruefung: plaintext-app: fremde PRs offen: #77 feature/karte-1412$' "$B" && ok "vorpruefung trocken: fremder PR mit Nummer berichtet" || fail "vorpruefung trocken: fremder PR fehlt im Bericht"
+[ "$(grep -c 'ausrollen: UEBERSPRUNGEN' "$B")" = 1 ] && ok "vorpruefung trocken: nur app wuerde uebersprungen" || fail "vorpruefung trocken: Sperren falsch"
+grep -q -E '(guild|schuetu): fremde PRs offen' "$B" && fail "vorpruefung: bump-agent, Renovate, Dependabot oder Draft als fremd gezaehlt" || ok "vorpruefung: bump-agent, Renovate, Dependabot, Draft nicht fremd"
+# 9b. ausrollen: das gesperrte Repo bleibt unberuehrt, die anderen laufen
+lauf3 v-block ausrollen && ok "vorpruefung ausrollen: Lauf endet mit 0" || fail "vorpruefung ausrollen: rot ($(tail -2 "$ARBEIT/lauf-v-block.err"))"
+[ "$(merges)" = "plaintext-root plaintext-guild plaintext-schuetu " ] && ok "vorpruefung ausrollen: nur app ausgelassen" || fail "vorpruefung ausrollen: Merges '$(merges)'"
+[ -z "$(git -C "$ARBEIT/q-v-block/plaintext-app.git" branch --list 'wochenpatch/*')" ] && ok "vorpruefung ausrollen: app nicht gepusht" || fail "vorpruefung ausrollen: app gepusht"
+grep -q 'gh pr close' "$GH_LOG" && fail "vorpruefung ausrollen: PR des bump-agent geschlossen" || ok "vorpruefung ausrollen: PRs des bump-agent bleiben offen"
+# Pushover meldet nur der letzte Teil (projectmind) oder ein Abbruch; hier zaehlt der Bericht.
+grep -q '^Uebersprungen: plaintext-app, fremde PRs offen$' "$ARBEIT/bericht-v-block.txt" && ok "vorpruefung ausrollen: Uebersprungenes steht im Bericht" || fail "vorpruefung ausrollen: Bericht ohne Uebersprungen"
+# 9c. nicht pruefbar (gh oder Woodpecker): Abbruch vor jeder Aenderung
 lauf3 v-gh ausrollen MOCK_GH_FEHLER=1 && fail "vorpruefung: gh-Fehler durchgelassen" \
     || { grep -q 'ABBRUCH: Vorpruefung: plaintext-root: offene PRs nicht lesbar' "$ARBEIT/bericht-v-gh.txt" && ! grep -q 'gh pr create' "$GH_LOG" \
          && ok "vorpruefung: gh-Fehler -> Abbruch ohne Aenderung" || fail "vorpruefung gh: $(grep ABBRUCH "$ARBEIT/bericht-v-gh.txt")"; }
-
-# 9d. Gegenprobe: nur Auto-Bump und Renovate offen -> Vorpruefung gruen, Auto-Bump geschlossen, root wird
-#     gemergt. Danach endet der Lauf, weil die Attrappe keinen Release-Commit erzeugt — ab root liegt alles.
-echo "1229 feature/2162-deck true" > "$PRS/plaintext-app"   # Draft blockiert nicht (Karte 2762)
-lauf3 v-frei ausrollen && fail "gegenprobe: Lauf ohne Release-Commit gruen" || true
-B="$ARBEIT/bericht-v-frei.txt"
-grep -q 'Vorpruefung: keine fremden PRs offen' "$B" && ok "gegenprobe: Vorpruefung gruen" || fail "gegenprobe: Vorpruefung $(grep -m1 Vorpruefung "$B")"
-grep -q 'gh pr close 408 -R Plaintext-Gmbh/plaintext-guild' "$GH_LOG" && grep -q 'plaintext-guild: Auto-Bump-PR #408 geschlossen' "$B" \
-    && ok "gegenprobe: Auto-Bump-PR geschlossen" || fail "gegenprobe: Auto-Bump nicht geschlossen ($(grep close "$GH_LOG"))"
-grep -q 'gh pr merge 7 -R Plaintext-Gmbh/plaintext-root' "$GH_LOG" && ok "gegenprobe: root gemergt" || fail "gegenprobe: root nicht gemergt ($(tail -2 "$B"))"
-grep -q 'ABBRUCH: plaintext-root: kein Release-Commit nach dem Merge' "$B" && grep -q '^Liegengeblieben: plaintext-root plaintext-app' "$B" \
-    && ok "gegenprobe: Abbruch in root nennt die liegengebliebenen Repos" || fail "gegenprobe: $(grep -E 'ABBRUCH|Liegen' "$B")"
+lauf3 v-wp ausrollen WOODPECKER_TOKEN= && fail "vorpruefung: fehlendes Woodpecker-Token durchgelassen" \
+    || { grep -q 'ABBRUCH: Vorpruefung: plaintext-root: Woodpecker-Laeufe nicht lesbar' "$ARBEIT/bericht-v-wp.txt" && ! grep -q 'gh pr create' "$GH_LOG" \
+         && ok "vorpruefung: Woodpecker nicht lesbar -> Abbruch ohne Aenderung" || fail "vorpruefung wp: $(grep ABBRUCH "$ARBEIT/bericht-v-wp.txt")"; }
+sed -n 1p "$PUSHOVER_LOG" | grep -q 'TITEL Wochenpatch 2026-10-04: ABGEBROCHEN' && sed -n 2p "$PUSHOVER_LOG" | grep -q '^ABBRUCH: Vorpruefung' \
+    && ok "pushover: Abbruchgrund in der ersten Zeile" || fail "pushover: $(head -2 "$PUSHOVER_LOG")"
+grep -q 'Pushover gesendet (ABGEBROCHEN' "$ARBEIT/lauf-v-wp.err" && ok "pushover: Versand im Log belegt" || fail "pushover: kein Beleg im Log"
 
 # 9e. Pushover-Beleg: ohne Token bzw. bei Versandfehler kein stilles Ueberspringen
-lauf3 p-token ausrollen PUSHOVER_APP_TOKEN=; :
+lauf3 p-token ausrollen MOCK_PIPE_STATUS=failure PUSHOVER_APP_TOKEN=; :
 grep -q 'FEHLER Pushover: PUSHOVER_APP_TOKEN oder PUSHOVER_USER_KEY fehlt' "$ARBEIT/lauf-p-token.err" && ok "pushover: fehlendes Token als FEHLER im Log" || fail "pushover: fehlendes Token still"
-lauf3 p-rc ausrollen MOCK_PUSHOVER_RC=3; :
+lauf3 p-rc ausrollen MOCK_PIPE_STATUS=failure MOCK_PUSHOVER_RC=3; :
 grep -q 'FEHLER Pushover: rc=3' "$ARBEIT/lauf-p-rc.err" && ok "pushover: Versandfehler mit rc im Log" || fail "pushover: Versandfehler still"
 # lange Berichte: Abbruchgrund bleibt vorn, Text unter 1024 Zeichen
-for i in $(seq 1 60); do echo "$((900 + i)) feature/lang-$i"; done > "$PRS/plaintext-iot"
-lauf3 p-lang ausrollen
+for i in $(seq 1 60); do echo "$((900 + i)) feature/lang-$i"; done > "$PRS/plaintext-guild"
+lauf3 p-lang ausrollen MOCK_PIPE_STATUS=failure; :
 [ "$(tail -n +2 "$PUSHOVER_LOG" | wc -m)" -le 1024 ] && sed -n 2p "$PUSHOVER_LOG" | grep -q '^ABBRUCH:' && grep -q 'gekuerzt' "$PUSHOVER_LOG" \
     && ok "pushover: langer Bericht gekuerzt, Abbruch vorn" || fail "pushover lang: $(tail -n +2 "$PUSHOVER_LOG" | wc -m) Zeichen"
-: > "$PRS/plaintext-iot"
 
 echo; [ "$FEHLER" = 0 ] && echo "ALLE TESTS GRUEN" || echo "$FEHLER TEST(S) ROT"
 exit "$FEHLER"
