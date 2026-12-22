@@ -15,6 +15,9 @@
 #  Auf ubuntu-latest war shellcheck vorinstalliert -- diese Zeile ist der Ersatz
 #  dafuer, nicht mehr.
 # ═══════════════════════════════════════════════════════════════════════════════
+labels:
+  groesse: klein  # Karte 3018: jeder Agent, Mac und Oracle zuerst, das NAS nur wenn dort kein Platz frei ist
+
 when:
   # Drei Wege hinein, jeder genau einmal. `manual` muss dabeistehen, sonst verwirft
   # Woodpecker einen Lauf ueber den "Run pipeline"-Knopf mit "filtered out all steps".
