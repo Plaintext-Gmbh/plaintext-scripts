@@ -1131,7 +1131,7 @@ printf 'header = Cookie: %s\n' "$(awk -F'\t' 'NF>=7 {printf "%s%s=%s", s, $6, $7
 seite() { WGETRC="$T/rc" wget -q -O "$T/s" --max-redirect=0 "$B/$1" 2>/dev/null \
     && ! grep -qiE 'Internal Server Error|An Error Occurred|ViewExpiredException|jakarta\.faces\.FacesException' "$T/s"; }
 seite index.html || { echo "Anmeldung: index.html nicht 200"; exit 1; }
-grep -oE 'href="[^"#?/][^"#?]*\.x?html"' "$T/s" | sed 's/^href="//;s/"$//' | sort -u > "$T/links"
+grep -oE 'href="[^"#?/][^"#?]*\.x?html?"' "$T/s" | sed 's/^href="//;s/"$//' | sort -u > "$T/links"
 # Karte 2784: bewusst nacheinander. 6 parallel brachte am kalten Slot nichts (app 18/41/73 s gegen
 # vorher Median 37 s, 11 Laeufe): die Dauer haengt an der NAS-Last, nicht an der Reihenfolge.
 N=0; ROT=0

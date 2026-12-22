@@ -106,6 +106,26 @@ gut; touch "$NAS/tk_da" "$NAS/tk_rot"
 pruefe "Testkonto, eine Menueseite rot -> rc 1" 1 "$(w)"
 pruefe "  ... nennt die Seite, alter Slot bleibt" ja "$(grep -q 'rot: mailbox.html' "$NAS/out" && grep -q 'blue bleibt aktiv' "$NAS/out" && echo ja || echo nein)"
 
+echo "Menueseiten mit .html und .htm (Karte 3041), das echte Skript gegen einen wget-Mock:"
+mkdir "$NAS/seiten"
+cat > "$NAS/seiten/wget" <<'EOS'
+#!/bin/sh
+# letzte Adresse = URL, Ziel aus -O; $FEHLER500 = Seite, die 500 liefert
+ziel=-; for a; do [ "$v" = -O ] && ziel=$a; [ "$v" = --save-cookies ] && : > "$a"; v=$a; url=$a; done
+case "$url" in
+    */nosec/testkonto/link) echo '/nosec/testkonto/anmelden?t=x' ;;
+    */"$FEHLER500") exit 8 ;;
+    */index.html) echo '<a href="gut.html">a</a><a href="liste.htm">b</a><a href="stil.css">c</a>' > "$ziel" ;;
+    *) echo gut > "$ziel" ;;
+esac
+EOS
+chmod +x "$NAS/seiten/wget"
+tk() { PATH="$NAS/seiten:$PATH" FEHLER500="$1" K=x sh "$NAS/tk_stdin" 2>&1; echo "rc $?"; }
+gut; touch "$NAS/tk_da"; w >/dev/null
+pruefe "alle Seiten gut, .htm zaehlt mit, .css nicht" "angemeldet, Menueseiten 2, rot 0 rc 0" "$(tk keine | xargs)"
+pruefe "Positivkontrolle: .htm mit 500 -> rot" "rot: liste.htm angemeldet, Menueseiten 2, rot 1 rc 1" "$(tk liste.htm | xargs)"
+pruefe ".html mit 500 bleibt rot" "rot: gut.html angemeldet, Menueseiten 2, rot 1 rc 1" "$(tk gut.html | xargs)"
+
 echo "deploy_blue_green (Umschalten nur nach bestandenem Waechter):"
 eval "$(koerper deploy_blue_green)"
 # Alles ausser dem Waechter ist Attrappe; ssh-Aufrufe von deploy_blue_green selbst beantwortet das Mock
