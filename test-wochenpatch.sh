@@ -250,7 +250,7 @@ lauf3 rot ausrollen MOCK_PIPE_STATUS=failure && fail "ausrollen: roter push-Lauf
     || { grep -q 'ABBRUCH: plaintext-root: PR #7 gemergt, aber der push-Lauf' "$ARBEIT/bericht-rot.txt" && [ "$(merges)" = "plaintext-root " ] \
          && ok "ausrollen: roter push-Lauf -> Abbruch, nichts danach gemergt" || fail "ausrollen rot: $(tail -2 "$ARBEIT/bericht-rot.txt")"; }
 lauf3 ohne ausrollen MOCK_OHNE_RELEASE=plaintext-app && fail "ausrollen: fehlender Release nicht erkannt" \
-    || { grep -q 'ABBRUCH: plaintext-app: push-Lauf gruen, aber kein neuer Release' "$ARBEIT/bericht-ohne.txt" \
+    || { grep -q 'ABBRUCH: plaintext-app: push-Lauf gruen, aber kein neues Release-Tag' "$ARBEIT/bericht-ohne.txt" \
          && grep -q '^Liegengeblieben: plaintext-app plaintext-guild plaintext-schuetu$' "$ARBEIT/bericht-ohne.txt" \
          && ok "ausrollen: fehlender Release -> Abbruch nennt den Rest" || fail "ausrollen ohne: $(tail -2 "$ARBEIT/bericht-ohne.txt")"; }
 
