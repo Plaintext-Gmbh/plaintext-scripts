@@ -146,11 +146,11 @@ case "$1 $2" in
   "pr list") [ "${MOCK_GH_FEHLER:-0}" = 1 ] && exit 1
              if [ -n "${MOCK_PRS:-}" ] && [ -f "$MOCK_PRS/$repo" ]; then cat "$MOCK_PRS/$repo"; fi ;;
   "pr create") echo "https://github.com/x/y/pull/7" ;;
-  "pr merge") # Squash-Merge und (ausser guild) der Release-Commit des push-Laufs auf master
+  "pr merge") # Squash-Merge und (ausser guild) das Release-Tag des push-Laufs, wie root ohne Release-Commit
       g="${MOCK_GIT:-}/$repo.git"; [ -d "$g" ] || exit 0
       c() { git -C "$g" update-ref refs/heads/master "$(git -C "$g" -c user.name=t -c user.email=t@t commit-tree 'master^{tree}' -p master -m "$1")"; }
       c "chore(deps): Wochenpatch"
-      case " plaintext-guild ${MOCK_OHNE_RELEASE:-} " in *" $repo "*) ;; *) c "Release version 1.3.0 [skip ci]" ;; esac ;;
+      case " plaintext-guild ${MOCK_OHNE_RELEASE:-} " in *" $repo "*) ;; *) git -C "$g" tag 1.3.0 master ;; esac ;;
   "pr view") echo abc ;;
   "pr checks") printf 'ci/woodpecker/pr/build\tpass\t1m\thttps://ci.example/1\n' ;;
 esac
@@ -182,7 +182,7 @@ for r in plaintext-root plaintext-app plaintext-guild plaintext-schuetu; do
     w="$ARBEIT/w-$r"; mkdir -p "$w"
     printf '<project>\n  <properties>\n    <joda-time.version>2.14.3</joda-time.version>\n  </properties>\n</project>\n' > "$w/pom.xml"
     ( cd "$w" && git init -q -b master && git add pom.xml \
-      && git -c user.name=t -c user.email=t@t commit -q -m "Release version 1.2.0 [skip ci]" \
+      && git -c user.name=t -c user.email=t@t commit -q -m init && git tag 1.2.0 && git tag v2-9.9.9 \
       && git clone -q --bare . "$QUELLE/$r.git" )
 done
 lauf() {   # $1 Modus
@@ -197,6 +197,7 @@ B="$ARBEIT/bericht-trocken.txt"
 grep -q 'joda-time.version 2.14.3 -> 2.14.4' "$B" && ok "trocken: Aenderung im Bericht" || fail "trocken: Aenderung fehlt"
 grep -q 'wuerde PR "[^"]*\[skip ci\]' "$B" && fail "trocken: [skip ci] im PR-Titel (verhindert die PR-CI)" || ok "trocken: PR-Titel ohne [skip ci]"
 grep -A3 'plaintext-guild: wuerde' "$B" | grep -q 'kein Release' && ok "trocken: guild ohne Release" || fail "trocken: guild"
+[ "$(grep -c 'Release nach 1.2.0 abwarten' "$B")" = 3 ] && ok "trocken: letztes Release aus dem Tag (root ohne Release-Commit)" || fail "trocken: Release-Tag nicht erkannt"
 grep -q -E 'gh pr (create|merge)|gh workflow' "$GH_LOG" && fail "trocken: gh schreibt ($(grep -E 'create|merge|workflow' "$GH_LOG" | head -1))" || ok "trocken: kein PR, kein Merge"
 [ -z "$(git -C "$QUELLE/plaintext-app.git" branch --list 'wochenpatch/*')" ] && ok "trocken: nichts gepusht" || fail "trocken: Zweig gepusht"
 # Gegenprobe: im Modus pr sehen dieselben Attrappen den PR und den Push
@@ -249,7 +250,7 @@ lauf3 rot ausrollen MOCK_PIPE_STATUS=failure && fail "ausrollen: roter push-Lauf
     || { grep -q 'ABBRUCH: plaintext-root: PR #7 gemergt, aber der push-Lauf' "$ARBEIT/bericht-rot.txt" && [ "$(merges)" = "plaintext-root " ] \
          && ok "ausrollen: roter push-Lauf -> Abbruch, nichts danach gemergt" || fail "ausrollen rot: $(tail -2 "$ARBEIT/bericht-rot.txt")"; }
 lauf3 ohne ausrollen MOCK_OHNE_RELEASE=plaintext-app && fail "ausrollen: fehlender Release nicht erkannt" \
-    || { grep -q 'ABBRUCH: plaintext-app: push-Lauf gruen, aber kein neuer Release' "$ARBEIT/bericht-ohne.txt" \
+    || { grep -q 'ABBRUCH: plaintext-app: push-Lauf gruen, aber kein neues Release-Tag' "$ARBEIT/bericht-ohne.txt" \
          && grep -q '^Liegengeblieben: plaintext-app plaintext-guild plaintext-schuetu$' "$ARBEIT/bericht-ohne.txt" \
          && ok "ausrollen: fehlender Release -> Abbruch nennt den Rest" || fail "ausrollen ohne: $(tail -2 "$ARBEIT/bericht-ohne.txt")"; }
 

@@ -131,8 +131,9 @@ print(l[0]["status"] if l else "fehlt")' "$sha" 2>/dev/null)" || stand="unlesbar
     done
 }
 
-# Liest die Version aus dem letzten "Release version X"-Commit auf master. $1 = Klonverzeichnis.
+# Letztes Release = hoechstes reines Versions-Tag (X.Y.Z). root setzt beim Release nur das Tag, keinen
+# "Release version"-Commit auf master (Karte 3010). $1 = Klonverzeichnis.
 release_version() {
     git -C "$1" fetch -q origin master
-    git -C "$1" log origin/master -20 --format=%s | sed -n 's/^Release version \([0-9.]*\).*/\1/p' | head -1
+    git -C "$1" ls-remote --tags --refs origin | sed -n 's#.*refs/tags/\([0-9]*\.[0-9]*\.[0-9]*\)$#\1#p' | sort -V | tail -1
 }
