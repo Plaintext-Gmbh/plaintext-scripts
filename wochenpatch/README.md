@@ -55,7 +55,7 @@ Das root-Release vom Sonntag geht also am Dienstag live. Sofort: `huellen-ausrol
 ## Ablauf im Modus `ausrollen`
 
 root → app → guild → schuetu → ProjectMind, nacheinander. Je Maven-Repo: PR, Prüfungen grün, Squash-Merge,
-push-Lauf des Merge-Commits grün, neuer Release-Commit. guild besteht nur noch aus Tests und hat kein Release.
+push-Lauf des Merge-Commits grün, neues Release-Tag. guild besteht nur noch aus Tests und hat kein Release.
 Die Repos hängen nicht voneinander ab, die Reihenfolge begrenzt nur die Last. Die erste rote Prüfung beendet
 den Lauf. Er ist wiederaufsetzbar: ein schon gepatchtes Repo meldet «nichts zu patchen».
 

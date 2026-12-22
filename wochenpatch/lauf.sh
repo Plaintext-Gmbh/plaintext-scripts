@@ -173,7 +173,7 @@ MSG
     [ "$rc" = 0 ] || die "$repo: PR #$nr gemergt, aber der push-Lauf zu ${sha:0:8} ist nicht gruen (rc $rc)"
     if [ "$release" = nein ]; then bericht "$repo: gemergt, push-Lauf gruen (kein Release)"; return 0; fi
     neu="$(release_version "$dir")"
-    [ -n "$neu" ] && [ "$neu" != "$alt" ] || die "$repo: push-Lauf gruen, aber kein neuer Release-Commit"
+    [ -n "$neu" ] && [ "$neu" != "$alt" ] || die "$repo: push-Lauf gruen, aber kein neues Release-Tag"
     bericht "$repo: Release $alt -> $neu"
 }
 
