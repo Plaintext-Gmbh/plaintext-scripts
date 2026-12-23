@@ -22,7 +22,7 @@ Zentrale, projektübergreifende Code-Qualitäts-Skripte für die Plaintext-Sprin
 
 - **Nightly** (`0 3 * * *`): schneller `ci-only`-Build — Unit-Tests + ArchUnit, **kein** Sonar. Fängt Regressionen schnell.
 - **Weekly** (`0 4 * * 1`): Voll-Analyse — SonarQube (NAS) + OWASP-CVE + SpotBugs, dann Quality-Gate-Bewertung.
-- **Weekly Dashboard** (`0 6 * * 1`, `quality-dashboard.yaml`): Gesamt-HTML über alle 5 Projekte → **GitHub Pages** (`https://plaintext-gmbh.github.io/plaintext-scripts/`).
+- **Weekly Dashboard** (Mo 10:05, ausgelöst von zorin01, `quality-dashboard.yaml`): Gesamt-HTML über alle 5 Projekte → **GitHub Pages** (`https://plaintext-gmbh.github.io/plaintext-scripts/`).
 
 ### Ein manueller Dispatch löst die Voll-Analyse aus — auch ausserhalb des Montags
 
