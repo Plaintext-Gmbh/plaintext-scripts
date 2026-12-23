@@ -61,7 +61,7 @@ export DOCKER_MODUS=ok; backup_prod_db >/dev/null 2>&1
 n=$(ls -1 "$DEPLOY_PATH"/backups/backup-*.sql.* | wc -l)
 z=$(ls -1 "$DEPLOY_PATH"/backups/backup-*.sql.zst | wc -l)
 echo "  nachher im Ordner: $n (erwartet 5), davon .zst: $z (erwartet 1)"
-[ "$n" = 5 ] && [ "$z" = 1 ] || FEHLER=1
+[ "$n" -eq 5 ] && [ "$z" -eq 1 ] || FEHLER=1   # -eq: wc auf dem Mac rueckt ein
 echo "  verbliebene (juengste zuerst):"
 ls -1t "$DEPLOY_PATH"/backups/backup-*.sql.* | sed 's|.*/|    |'
 echo "=== Fall E: Restore entpackt nach Endung (Karte 2784) ==="
