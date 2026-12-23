@@ -1124,7 +1124,8 @@ printf 'header = Authorization: Bearer %s\n' "$K" > "$T/rc"; K=
 B=http://localhost:8080
 P=$(WGETRC="$T/rc" wget -qO- --post-data= "$B/nosec/testkonto/link") || { echo "Einmal-Link nicht ausgestellt"; exit 1; }
 rm -f "$T/rc"
-case "$P" in /nosec/testkonto/anmelden\?t=*) ;; *) echo "Einmal-Link: unerwartete Antwort"; exit 1;; esac
+# Karte 3100: Muster mit oeffnender Klammer, sonst liest die bash 3.2 des Mac diese Befehlsersetzung nicht.
+case "$P" in (/nosec/testkonto/anmelden\?t=*) ;; (*) echo "Einmal-Link: unerwartete Antwort"; exit 1;; esac
 wget -q -O /dev/null --save-cookies "$T/c" --keep-session-cookies --max-redirect=0 "$B$P" 2>/dev/null
 # Das Sitzungs-Cookie ist "secure", wget spricht hier http: darum als Header mitgeben.
 printf 'header = Cookie: %s\n' "$(awk -F'\t' 'NF>=7 {printf "%s%s=%s", s, $6, $7; s="; "}' "$T/c")" > "$T/rc"
