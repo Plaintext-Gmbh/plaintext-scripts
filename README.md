@@ -130,7 +130,7 @@ Die erste gefundene Datei gewinnt; eine zweite wird nicht mehr gelesen.
    Absichtlich weniger Module: `WAECHTER_WENIGER_MODULE_OK=true`.
 2. Rauchtest im Container: `/nosec/version` = neue Version, `/login.html` und `/` (anonym) enden auf 200.
 3. Eingeloggter Rauchtest (`rauchtest_testkonto`, Karte 2622): mit dem Testkonto der Instanz einen Einmal-Link
-   holen, anmelden, dann `index.html` und jede Menüseite (je Fachmodul): 200, keine Umleitung, keine Fehlerseite.
+   holen, anmelden, dann `index.html` und jede Menüseite (`.html` und `.htm`, je Fachmodul): 200, keine Umleitung, keine Fehlerseite.
    Voraussetzungen:
    - root ≥ 3.110.0, die Variablen `PLAINTEXT_TESTKONTO_*` in der Compose.
    - Der Schlüssel liegt auf dem NAS in `~/.tokens/<IMAGE_NAME>-testkonto` (600, Original im Vault),
