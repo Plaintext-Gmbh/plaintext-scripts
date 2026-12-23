@@ -5,8 +5,8 @@ name: Quality Dashboard
 # Projekt-Voll-Analysen (die ihre Sonar-Daten + Gate-Files liefern).
 on:
   workflow_dispatch:
-  schedule:
-    - cron: '0 6 * * 1'   # Montag 06:00 UTC — nach den Projekt-Analysen (04:00)
+  # Kein schedule: SonarQube läuft nur noch für Analysen (Karte 3134). Den Lauf löst zorin01 aus,
+  # montags 10:05, solange SonarQube an ist (plaintext-devops, host-crontab/zorin01.cron).
 
 permissions:
   contents: read
