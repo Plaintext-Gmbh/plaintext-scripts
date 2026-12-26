@@ -115,7 +115,9 @@ ziel=-; for a; do [ "$v" = -O ] && ziel=$a; [ "$v" = --save-cookies ] && : > "$a
 case "$url" in
     */nosec/testkonto/link) echo '/nosec/testkonto/anmelden?t=x' ;;
     */"$FEHLER500") exit 8 ;;
-    */index.html) echo '<a href="gut.html">a</a><a href="liste.htm">b</a><a href="stil.css">c</a>' > "$ziel" ;;
+    */index.html) [ -z "${UMLEITUNG:-}" ] || { echo "  Location: http://localhost:8080/$UMLEITUNG" >&2; exit 8; }
+        echo '<a href="gut.html">a</a><a href="liste.htm">b</a><a href="stil.css">c</a>' > "$ziel" ;;
+    */home.html) echo '<a href="gut.html">a</a>' > "$ziel" ;;
     *) echo gut > "$ziel" ;;
 esac
 EOS
@@ -125,6 +127,12 @@ gut; touch "$NAS/tk_da"; w >/dev/null
 pruefe "alle Seiten gut, .htm zaehlt mit, .css nicht" "angemeldet, Menueseiten 2, rot 0 rc 0" "$(tk keine | xargs)"
 pruefe "Positivkontrolle: .htm mit 500 -> rot" "rot: liste.htm angemeldet, Menueseiten 2, rot 1 rc 1" "$(tk liste.htm | xargs)"
 pruefe ".html mit 500 bleibt rot" "rot: gut.html angemeldet, Menueseiten 2, rot 1 rc 1" "$(tk gut.html | xargs)"
+export UMLEITUNG='home.html;jsessionid=X?a=b'
+pruefe "Startseite statt Dashboard (Karte 3087)" "Startseite home.html statt index.html angemeldet, Menueseiten 1, rot 0 rc 0" "$(tk keine | xargs)"
+pruefe "  ... Startseite mit 500 -> rot" "Anmeldung: index.html nicht 200, keine Startseite rc 1" "$(tk home.html | xargs)"
+export UMLEITUNG=login.html
+pruefe "  ... Umleitung zur Anmeldung -> rot" "Anmeldung: index.html nicht 200, keine Startseite rc 1" "$(tk keine | xargs)"
+unset UMLEITUNG
 
 echo "deploy_blue_green (Umschalten nur nach bestandenem Waechter):"
 eval "$(koerper deploy_blue_green)"
