@@ -203,7 +203,7 @@ def main():
 
     lines = [
         "# Automatisch erzeugt von quality/quality-gate.py (wöchentliche Voll-Analyse).",
-        "# status=BREACHED => QualityGateTest schlägt fehl (nightly/PR/lokal), Pushover ging raus.",
+        "# status=BREACHED => QualityGateTest schlägt fehl (nightly/lokal), der Stand steht in der Sonar-Wochenkarte.",
         "# Wird beim nächsten wöchentlichen Lauf neu bewertet; nach Fix wieder status=OK.",
         f"status={status}",
         f"checked={now}",
