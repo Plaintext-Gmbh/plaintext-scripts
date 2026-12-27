@@ -25,6 +25,8 @@ Entscheid Daniel, 29.09.2026: **Patch und Minor automatisch, Major nie.**
   `maven-patch.sh`: er nimmt jede Aenderung zurueck, deren erste Stelle springt oder deren Schema
   nicht Zahl.Zahl[.Zahl] ist (reine Datumszahl wie `20240101`, Kalenderversion wie `2024.1.0`).
   Vorabversionen (alpha, beta, RC, M, SNAPSHOT) sind ausgeschlossen.
+- Fremder Maven-Parent (Spring Boot in root): nur Patch automatisch, ein neueres Minor steht als `HINWEIS` im
+  Bericht (Karte 3367), weil es alle Anwendungen auf einmal trifft.
 - ProjectMind: `cargo update` und `pnpm update` bleiben in den Bereichen aus `Cargo.toml` bzw.
   `package.json` (`^`: Minor ab 1.0, bei 0.x nur Patch).
 
