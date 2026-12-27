@@ -129,7 +129,7 @@ maven_repo() {   # $1 repo  $2 Release ja/nein
     dir="$(klone "$repo")"
     aenderungen="$("$HIER/maven-patch.sh" "$dir")" || die "$repo: maven-patch.sh rot"
     owasp="$("$HIER/owasp-tote-suppressionen.sh" "$dir")" || die "$repo: OWASP-Pruefung (test-compile + dependency:list) rot"
-    if git -C "$dir" diff --quiet; then bericht "$repo: nichts zu patchen"; return 0; fi
+    if git -C "$dir" diff --quiet; then bericht "$repo: nichts zu patchen${aenderungen:+ — $(tr '\n' ';' <<<"$aenderungen")}"; return 0; fi
     pruefe_lokal "$dir" "$repo" || die "$repo: test-compile rot, kein PR"
     betreff="chore(deps): Wochenpatch $WP_DATUM"
     if [ "$MODUS" = trocken ]; then

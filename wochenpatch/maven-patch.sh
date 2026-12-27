@@ -21,6 +21,10 @@
 #      ueberhaupt keine Zahlen-Punkt-Form). Solche Schemata nimmt der Lauf nie automatisch; das
 #      Plugin kennt diesen Unterschied nicht und haelt einen neuen Kalenderstand fuer "Minor".
 #
+#   4. Fremder Maven-Parent (spring-boot-starter-parent in root, Karte 3367): nur PATCH automatisch, denn er
+#      trifft alle Anwendungen auf einmal. Ein neueres Minor steht als HINWEIS in der Ausgabe. Vorher hob ihn
+#      niemand: update-properties und use-latest-releases lassen <parent> stehen, root blieb so auf 4.1.2.
+#
 # Ausgabe auf stdout: eine Zeile je geaenderter Version (fuer Commit und Bericht). Ende 0 auch
 # ohne Aenderung; der Aufrufer entscheidet am git diff.
 set -euo pipefail
@@ -67,6 +71,20 @@ for runde in 1 2 3; do
     [ "$(git diff --stat | tail -1)" = "$vorher" ] && break
     echo "Runde $runde hat etwas geaendert, noch eine" >&2
 done
+
+# 4. Fremder Parent, nur im Wurzel-POM (-N): die Module erben ihn. Eigene Parents hebt der bump-agent.
+HINWEIS=""
+parent="$(sed -n '/<parent>/,/<\/parent>/p' pom.xml)"
+if [ -n "$parent" ] && ! grep -q '<groupId>ch\.plaintext' <<<"$parent"; then
+    # Scheitert das Plugin, steht das in der Ausgabe: still ausgelassen fiele es wieder nicht auf.
+    # Die Schalter stehen hier ausgeschrieben, weil GEMEINSAM Minor erlaubt und -q die Anzeige unterdrueckt.
+    P=(-B -N -DgenerateBackupPoms=false -DallowMajorUpdates=false "${GEMEINSAM[-1]}")
+    mvn -q "${P[@]}" -DallowMinorUpdates=false "$V:update-parent" >&2 \
+        || echo "UEBERSPRUNGEN update-parent: Plugin gescheitert, Grund im Job-Log" >> "$UEBERSPRUNGEN"
+    if anzeige="$(mvn "${P[@]}" -DallowMinorUpdates=true "$V:display-parent-updates")"; then
+        HINWEIS="$(sed -n 's/^\[INFO\] *\([^ ]*:[^ ]*\) [ .]*\([0-9][^ ]* -> [0-9][^ ]*\).*/HINWEIS Parent \1 \2, Minor nicht automatisch/p' <<<"$anzeige")"
+    else echo "UEBERSPRUNGEN display-parent-updates: Plugin gescheitert" >> "$UEBERSPRUNGEN"; fi
+fi
 
 # 3. majorwaechter: verbotene Spruenge zeilengenau zuruecknehmen (auf stderr gemeldet). Eigene
 #    Versionen gehoeren dazu: excludeProperties kennt keine Platzhalter, der Wochenpatch hob deshalb
@@ -122,3 +140,4 @@ for z in sys.stdin:
     elif name in alt: print(f"{name} {alt.pop(name)} -> {m.group(3)}")
 ' | sort -u
 sort -u "$UEBERSPRUNGEN"
+[ -z "$HINWEIS" ] || echo "$HINWEIS"

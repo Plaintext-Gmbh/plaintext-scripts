@@ -46,6 +46,10 @@ for a in "$@"; do
     *update-properties) sed -i -e 's|<joda-time.version>2.14.3<|<joda-time.version>2.14.4<|' \
         -e 's|<minor.version>1.2.0<|<minor.version>1.3.0<|' -e 's|<major.version>3.1.0<|<major.version>4.0.0<|' \
         -e 's|<plaintext-modul-fotos.version>3.0.1<|<plaintext-modul-fotos.version>3.0.2<|' -e 's|<datum.version>20240101<|<datum.version>20250101<|' -e 's|<kalender.version>2024.1.0<|<kalender.version>2024.2.0<|' pom.xml ;;
+    *:update-parent) [ "${MOCK_PARENT_FEHLER:-0}" = 1 ] && exit 1
+       neu=4.1.4; [[ " $* " == *" -DallowMinorUpdates=false "* ]] || neu=4.2.1
+       sed -i "s|<version>4.1.2<|<version>$neu<|" pom.xml ;;
+    *:display-parent-updates) printf '[INFO] The parent project has a newer version:\n[INFO]   org.springframework.boot:spring-boot-starter-parent  4.1.4 -> 4.2.1\n' ;;
   esac
 done
 exit 0
@@ -126,6 +130,21 @@ aus3="$(MOCK_PLUGIN_FEHLER=einmal "$HIER/wochenpatch/maven-patch.sh" "$M3" 2>/de
     && ok "maven-patch: voruebergehender Plugin-Fehler per Einzelversuch behoben" || fail "maven-patch Einzelversuch: '$aus3'"
 grep -q '<datum.version>20240101<' "$M/pom.xml" && ok "maven-patch: Datumsversion zurueckgenommen" || fail "maven-patch: Datumsversion durchgelassen"
 grep -q '<kalender.version>2024.1.0<' "$M/pom.xml" && ok "maven-patch: Kalenderversion zurueckgenommen" || fail "maven-patch: Kalenderversion durchgelassen"
+
+# 3b. Fremder Maven-Parent (Karte 3367): Patch automatisch, Minor nur als Hinweis; der eigene bleibt (oben geprueft).
+M4="$ARBEIT/mrepo4"; mkdir -p "$M4"
+printf '<project>\n    <parent>\n        <groupId>org.springframework.boot</groupId>\n        <artifactId>spring-boot-starter-parent</artifactId>\n        <version>4.1.2</version>\n    </parent>\n</project>\n' > "$M4/pom.xml"
+( cd "$M4" && git init -q && git add pom.xml && git -c user.name=t -c user.email=t@t commit -q -m init )
+M5="$ARBEIT/mrepo5"; cp -r "$M4" "$M5"
+aus4="$("$HIER/wochenpatch/maven-patch.sh" "$M4" 2>/dev/null)"
+grep -q '<version>4.1.4<' "$M4/pom.xml" && grep -q '^spring-boot-starter-parent 4.1.2 -> 4.1.4$' <<<"$aus4" \
+    && ok "parent: Patch genommen" || fail "parent: Patch fehlt ('$aus4')"
+grep -q '^HINWEIS Parent .*spring-boot-starter-parent 4.1.4 -> 4.2.1' <<<"$aus4" \
+    && ok "parent: Minor nur als Hinweis" || fail "parent: Hinweis fehlt ('$aus4')"
+grep -q 'HINWEIS' <<<"$aus" && fail "parent: Hinweis beim eigenen Parent" || ok "parent: kein Hinweis beim eigenen Parent"
+aus5="$(MOCK_PARENT_FEHLER=1 "$HIER/wochenpatch/maven-patch.sh" "$M5" 2>/dev/null)"; rc5=$?
+[ "$rc5" = 0 ] && grep -q '^UEBERSPRUNGEN update-parent' <<<"$aus5" \
+    && ok "parent: Plugin-Fehler gemeldet, Lauf geht weiter" || fail "parent: Plugin-Fehler still (rc=$rc5 '$aus5')"
 
 # 4. freigabe.sh
 f() { env -i PATH="$PATH" "$@" sh -c '. "$0"; echo "MODUS=$WOCHENPATCH_MODUS"' "$HIER/wochenpatch/freigabe.sh" 2>&1 | tail -1; }
