@@ -120,7 +120,8 @@ export NVD_API_KEY=<key>                          # dringend empfohlen (sonst la
 quality/owasp-dependency-check.sh <projekt-dir> [fail-cvss]
 ```
 
-Scannt alle Dependencies gegen die NVD-CVE-Datenbank; Reports unter
+Scannt alle Dependencies gegen die NVD-CVE-Datenbank; nur die NVD, die zweite Quelle OSS Index ist
+seit Karte 3231 abgeschaltet (Entscheid Daniel 29.12.2026: kein Token, Sonatype gibt keine mehr aus). Reports unter
 `<projekt>/target/dependency-check-report.{html,json}`. `fail-cvss` (z. B. `7`) lässt den
 Build ab dieser CVSS-Schwelle scheitern (Default `0` = nie failen, nur berichten).
 
