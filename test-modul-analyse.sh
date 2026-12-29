@@ -32,6 +32,8 @@ grep -q -- '-DautoUpdate=false' "$ARBEIT/mvn.log" && ok "ohne NVD-Update" || fai
 grep -q 'sonar:sonar.*-Dsonar.projectName=plaintext-modul-test' "$ARBEIT/mvn.log" && ok "Sonar mit Projektname" || fail "Sonar-Aufruf fehlt"
 grep -q 'sonar:sonar' "$ARBEIT/mvn.log" && grep -q -- '-Dmaven.test.failure.ignore=true' "$ARBEIT/mvn.log" && ok "Testfehler brechen Sonar nicht ab" || fail "test.failure.ignore fehlt"
 grep -q 'geheim-123' "$ARBEIT/mvn.log" && fail "Token auf der Kommandozeile" || ok "Token nicht auf der Kommandozeile"
+grep -q -- '-DossindexAnalyzerEnabled=false' "$ARBEIT/mvn.log" && ok "OSS Index aus (Karte 3231, Schreibweise 10.0.4)" || fail "ossindexAnalyzerEnabled=false fehlt"
+grep -q 'nur die NVD prueft' "$ARBEIT/aus.log" && ok "Protokollzeile «nur die NVD prueft»" || fail "Protokollzeile zu OSS Index fehlt"
 
 KEIN_REPORT=1 lauf && fail "fehlender Report blieb grün" || ok "fehlender Report endet rot"
 rm -f "$ARBEIT/projekt/target/dependency-check-report.json"

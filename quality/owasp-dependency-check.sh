@@ -2,7 +2,8 @@
 # =============================================================================
 # owasp-dependency-check.sh — CVE-Scan der Maven-Abhängigkeiten (OWASP)
 # -----------------------------------------------------------------------------
-# Scannt alle Dependencies eines Plaintext-Projekts gegen die NVD-CVE-Datenbank
+# Scannt alle Dependencies eines Plaintext-Projekts gegen die NVD-CVE-Datenbank (nur NVD;
+# OSS Index ist seit Karte 3231 aus, siehe unten)
 # und schreibt HTML+JSON-Reports. Kein Eingriff in die pom.xml nötig — das Plugin
 # wird per Koordinate aufgerufen. Läuft überall, wo Maven verfügbar ist (CI oder
 # Dev-Maschine); die Linux-Box selbst hat kein lokales Maven.
@@ -47,6 +48,13 @@ fi
 if [ -n "${OWASP_AUTO_UPDATE:-}" ]; then
   EXTRA_ARGS+=("-DautoUpdate=${OWASP_AUTO_UPDATE}")
 fi
+# OSS Index aus (Karte 3231, Entscheid Daniel 29.12.2026): die zweite Quelle braucht ein Token, das
+# Sonatype nicht mehr ausgibt. Ohne Token antwortete sie 401, und das Plugin endete bei JEDEM Lauf mit
+# BUILD FAILURE, auch ohne Fund -- ein echter Fehler fiel so nicht mehr auf. Nur die NVD prueft.
+# 10.0.4 nennt den Schalter «ossindex…», ab 12 «ossIndex…»: beide, damit ein Versionssprung die
+# Abfrage nicht still wieder einschaltet (Maven ignoriert unbekannte -D still).
+EXTRA_ARGS+=("-DossindexAnalyzerEnabled=false" "-DossIndexAnalyzerEnabled=false")
+echo "OSS Index aus, nur die NVD prueft (Karte 3231). Ein BUILD FAILURE unten ist ein Fund oder ein echter Fehler."
 # Suppression-Dateien nur mitgeben, wenn gesetzt (leerer Wert wuerde DC stoeren).
 # suppressionFileS (Plural, Karte 420): nimmt eine kommagetrennte Liste. Der Singular
 # haette nur die ERSTE Datei gelesen und die zweite still ignoriert -- der Build waere
