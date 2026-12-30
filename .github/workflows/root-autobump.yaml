@@ -73,7 +73,7 @@ on:
         description: 'PAT fuer GitHub Packages (settings.xml, server-id plaintext) und den Checkout von plaintext-scripts.'
         required: true
       MAVEN_NAS_TOKEN:
-        description: 'Reposilite-Token (server-id plaintext-nas).'
+        description: 'Reposilite-Token des Benutzers ci-release (server-id plaintext-nas).'
         required: true
       AUTOBUMP_TOKEN:
         description: 'Token des Write-Collaborators, der den PR eroeffnet (Karte 587). Fehlt es, faellt der Workflow auf github.token zurueck — dann braucht der PR eine Freigabe.'
@@ -319,7 +319,7 @@ jobs:
               </server>
               <server>
                 <id>plaintext-nas</id>
-                <username>ci</username>
+                <username>ci-release</username>
                 <password>${{ secrets.MAVEN_NAS_TOKEN }}</password>
               </server>
             </servers>

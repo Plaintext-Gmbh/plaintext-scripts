@@ -1394,10 +1394,10 @@ jobs:
               </server>
               <!-- Privates NAS-Maven-Repo (Reposilite, maven.plaintext.ch, LAN-only).
                    root deployt dual (GH Packages + NAS), app/iot/schuetu/fwtool nur NAS.
-                   Token: Org-Secret MAVEN_NAS_TOKEN (Vault: "Reposilite CI-Token"). -->
+                   Token: Repo-Secret MAVEN_NAS_TOKEN, muss zum Benutzer ci-release gehoeren (Karte 3059). -->
               <server>
                 <id>plaintext-nas</id>
-                <username>ci</username>
+                <username>ci-release</username>
                 <password>${{ secrets.MAVEN_NAS_TOKEN }}</password>
               </server>
             </servers>
