@@ -3257,7 +3257,7 @@ lokal_release_maven_zugangsdaten() {
                 401|403)
                     echo -e "${RED}✗ Maven: Zugangsdaten fuer '${REPO_ID}' in ${SETTINGS} werden abgelehnt (${AUTH_URL} -> ${CODE}).${NC}"
                     echo -e "${RED}  Abbruch VOR Commit/Tag — sonst entsteht ein Release-Tag ohne Artefakt.${NC}"
-                    echo -e "${YELLOW}  Gueltiger Token: REPOSILITE_OPTS des reposilite-Containers auf dem NAS bzw. Vault 'Reposilite CI-Token (maven.plaintext.ch)'.${NC}"
+                    echo -e "${YELLOW}  Gueltig ist der Benutzer ci-release mit dem Wert aus dem Vault-Eintrag 'Reposilite ci-release'.${NC}"
                     return 1 ;;
                 *)   echo -e "${YELLOW}⚠ Maven: Probe-Login gegen ${AUTH_URL} nicht moeglich (HTTP ${CODE}) — Zugangsdaten unverifiziert, Veroeffentlichung wird versucht.${NC}"; return 0 ;;
             esac
@@ -3268,7 +3268,7 @@ lokal_release_maven_zugangsdaten() {
     echo -e "${YELLOW}⚠ Maven: keine Zugangsdaten fuer '${REPO_ID:-<distributionManagement>}' in ${SETTINGS}.${NC}"
     echo -e "${YELLOW}  Es wird nur gebaut (mvn package), das Artefakt geht NICHT ins Release-Repo.${NC}"
     echo -e "${YELLOW}  Fuer Gleichstand mit der CI in ${SETTINGS} eintragen:${NC}"
-    echo -e "${YELLOW}    <server><id>${REPO_ID:-plaintext-nas}</id><username>ci</username><password>Reposilite CI-Token (Vault)</password></server>${NC}"
+    echo -e "${YELLOW}    <server><id>${REPO_ID:-plaintext-nas}</id><username>ci-release</username><password>Vault 'Reposilite ci-release'</password></server>${NC}"
     MVN_RELEASE_DEPLOY=false
     return 0
 }
