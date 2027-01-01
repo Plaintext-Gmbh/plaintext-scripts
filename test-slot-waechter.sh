@@ -134,6 +134,25 @@ export UMLEITUNG=login.html
 pruefe "  ... Umleitung zur Anmeldung -> rot" "Anmeldung: index.html nicht 200, keine Startseite rc 1" "$(tk keine | xargs)"
 unset UMLEITUNG
 
+echo "Umgebaute Seite: alter Link x.xhtml leitet auf x.html (Karte 3449):"
+cat > "$NAS/seiten/wget" <<'EOS'
+#!/bin/sh
+# alt.xhtml leitet auf $NACH; $FEHLER500 = Seite, die 500 liefert
+ziel=-; for a; do [ "$v" = -O ] && ziel=$a; [ "$v" = --save-cookies ] && : > "$a"; v=$a; url=$a; done
+case "$url" in
+    */nosec/testkonto/link) echo '/nosec/testkonto/anmelden?t=x' ;;
+    */"$FEHLER500") exit 8 ;;
+    */index.html) echo '<a href="alt.xhtml">a</a>' > "$ziel" ;;
+    */alt.xhtml) printf '  HTTP/1.1 302 \r\n  Location: http://localhost:8080/%s\r\n' "$NACH" >&2; exit 8 ;;
+    *) echo gut > "$ziel" ;;
+esac
+EOS
+pruefe "gleichnamiges Ziel gut -> nicht rot" "angemeldet, Menueseiten 1, rot 0 rc 0" "$(NACH=alt.html tk keine | xargs)"
+pruefe "gleichnamiges Ziel mit 500 -> rot" "rot: alt.xhtml angemeldet, Menueseiten 1, rot 1 rc 1" "$(NACH=alt.html tk alt.html | xargs)"
+for NACH in login.html access-denied.html index.html nichtalt.html; do
+    pruefe "Umleitung auf $NACH -> rot" "rot: alt.xhtml angemeldet, Menueseiten 1, rot 1 rc 1" "$(NACH=$NACH tk keine | xargs)"
+done
+
 echo "deploy_blue_green (Umschalten nur nach bestandenem Waechter):"
 eval "$(koerper deploy_blue_green)"
 # Alles ausser dem Waechter ist Attrappe; ssh-Aufrufe von deploy_blue_green selbst beantwortet das Mock
