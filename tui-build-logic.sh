@@ -1142,7 +1142,10 @@ grep -oE 'href="[^"#?/][^"#?]*\.x?html?"' "$T/s" | sed 's/^href="//;s/"$//' | so
 # Karte 2784: bewusst nacheinander. 6 parallel brachte am kalten Slot nichts (app 18/41/73 s gegen
 # vorher Median 37 s, 11 Laeufe): die Dauer haengt an der NAS-Last, nicht an der Reihenfolge.
 N=0; ROT=0
-while read -r p; do N=$((N+1)); seite "$p" || { ROT=$((ROT+1)); echo "rot: $p"; }; done < "$T/links"
+# Karte 3449: Eine umgebaute Seite leitet x.xhtml auf x.html. Nur dieser gleichnamigen Umleitung folgen, das Ziel muss selbst gut sein.
+umgezogen() { H="${1%.xhtml}.html"; [ "$H" != "$1.html" ] && WGETRC="$T/rc" wget -S -O /dev/null --max-redirect=0 "$B/$1" 2>&1 \
+    | tr -d '\r' | grep -qiE "^ *Location: ([^ ]*/)?$H\$" && seite "$H"; }
+while read -r p; do N=$((N+1)); seite "$p" || umgezogen "$p" || { ROT=$((ROT+1)); echo "rot: $p"; }; done < "$T/links"
 echo "angemeldet, Menueseiten $N, rot $ROT"
 [ "$N" -gt 0 ] && [ "$ROT" -eq 0 ]
 EOS
